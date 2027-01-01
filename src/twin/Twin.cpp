@@ -126,52 +126,34 @@ std::string activate(int index)
 }
 
 // The remaster's level transition outlasts the legacy menu and player flags.
-std::atomic<ULONGLONG> fadeUntil{};
+std::atomic<bool> fading{};
 void onLevelEvent(UE::UObject *, UE::UFunction *fn, void *)
 {
     if (!fn)
         return;
     const auto &name = pe::FunctionName(fn);
-    if (name == "OnFadeToBlackBeginEventReceived" || name == "QuickLoadSaveAfterFadeToBlack" ||
-        name == "ReloadSaveAfterFadeToBlack")
-        fadeUntil = GetTickCount64() + 30000;
-    else if (name == "OnFadeToGameBeginEventReceived")
-        fadeUntil = GetTickCount64() + 2200;
-    else
+    const auto event = fadeEvent(name);
+    if (event == FadeEvent::Unrelated)
         return;
+    fading.store(event == FadeEvent::Block);
     logger::info("Twin Wheels: {}", name);
 }
 
-// Observe transitions every frame, even when nobody is touching a pad.
-bool settled(ULONGLONG now)
+bool settled()
 {
-    static Transition gate;
-    static sessionepoch::Token previous{};
-    static const UE::UObject *world = nullptr;
     if (!reflect::Ok())
-        return gate.ready(now, false, true, false);
+        return false;
     static bool watching = false;
-    static ULONGLONG retry = 0;
-    if (!watching && now >= retry)
-    {
-        retry = now + 1000;
+    if (!watching)
         watching = pe::Watch(ui::Class(L"/Script/Altar.VLevelChangeData"), &onLevelEvent);
-    }
-    const auto current = sessioncontext::Current();
-    auto *next = static_cast<UE::UObject *>(UE::UWorld::GetSingleton());
-    const bool changed = previous != current || world != next;
-    previous = current;
-    world = next;
-    if (!next || !current.context.ready)
-        return gate.ready(now, false, true, changed);
+    if (fading.load() || !static_cast<UE::UObject *>(UE::UWorld::GetSingleton()) ||
+        !sessioncontext::Current().context.ready)
+        return false;
     auto *pc = RE::PlayerCharacter::GetSingleton();
     auto *im = RE::InterfaceManager::GetInstance(false, false);
-    if (!pc || !im)
-        return gate.ready(now, false, true, changed);
-    const bool playing = im->menuMode == 1;
-    const bool loading = pc->loadingFromMainMenu || (playing && pc->controlsDisabled);
-    const bool active = !im->lockMenuModeForFade && (playing || menus::Active() != Menu::kNone);
-    return gate.ready(now, active, loading, changed, playing) && now >= fadeUntil.load();
+    if (!pc || !im || pc->loadingFromMainMenu || im->lockMenuModeForFade)
+        return false;
+    return im->menuMode == 1 ? !pc->controlsDisabled : menus::Active() != Menu::kNone;
 }
 
 const char* blocked(Menu menu)
@@ -207,7 +189,7 @@ void tick(WORD &buttons)
     if (clearing)
         buttons &= ~XINPUT_GAMEPAD_X;
     const auto now = GetTickCount64();
-    const bool ready = settled(now);
+    const bool ready = settled();
     if (!ready && gesture.side >= 0)
     {
         close();

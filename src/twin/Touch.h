@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <span>
 #include <cmath>
+#include <string_view>
 
 namespace twin
 {
@@ -128,32 +129,18 @@ struct Gesture : Pointer
     }
 };
 
-// A load may return to the same player and world. Also watch frame stalls and
-// the transition from non-game menus into play, including on the very first load.
-struct Transition
+// Black is still a transition. Resume only once the fade back to gameplay ends.
+enum class FadeEvent { Unrelated, Block, Resume };
+inline FadeEvent fadeEvent(std::string_view name)
 {
-    uint64_t previous{}, until{};
-    bool playable = false, firstPlay = true;
-    bool ready(uint64_t now, bool active, bool loading, bool newSession, bool playing = false)
-    {
-        const bool stalled = previous && now > previous + 550;
-        previous = now;
-        if (newSession)
-            firstPlay = true;
-        if (loading || newSession || stalled)
-            until = std::max<uint64_t>(until, now + 2400);
-        // Initial streaming can continue for several seconds after the last legacy fade.
-        if (playing && firstPlay && !loading)
-        {
-            until = std::max<uint64_t>(until, now + 9500);
-            firstPlay = false;
-        }
-        if (active && !playable && until < now + 280)
-            until = now + 280;
-        playable = active && !loading;
-        return playable && now >= until;
-    }
-};
+    if (name == "OnFadeToBlackBeginEventReceived" || name == "OnFadeToBlackEndEventReceived" ||
+        name == "QuickLoadSaveAfterFadeToBlack" || name == "ReloadSaveAfterFadeToBlack" ||
+        name == "OnFadeToGameBeginEventReceived")
+        return FadeEvent::Block;
+    if (name == "OnFadeToGameEndEventReceived" || name == "OnFadeToGameAnimationOver")
+        return FadeEvent::Resume;
+    return FadeEvent::Unrelated;
+}
 
 // Triton output report 0x82, addressed to the same HID collection as the input.
 // Left = 0, right = 1. Command 2 is a single click at the default gain.

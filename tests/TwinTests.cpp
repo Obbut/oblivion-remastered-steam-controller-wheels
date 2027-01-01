@@ -175,19 +175,14 @@ void TwinTests()
     sample[0]={0,22000,true,false,3000};
     expect(g.feed(sample,4000)<0 && g.slot==2);
     expect(g.feed({},4000)==2);
-    Transition t;
-    expect(!t.ready(100,true,false,true));
-    for(unsigned i=200;i<2500;i+=100)
-        expect(!t.ready(i,true,false,false));
-    expect(t.ready(2500,true,false,false));
-    expect(!t.ready(2510,true,true,false));
-    expect(!t.ready(2520,true,false,false));
-    expect(!t.ready(6000,true,false,false));
-    Transition firstLoad;
-    expect(!firstLoad.ready(100,true,false,true,true));
-    for(unsigned i=200;i<9600;i+=100)
-        expect(!firstLoad.ready(i,true,false,false,true));
-    expect(firstLoad.ready(9600,true,false,false,true));
+    expect(fadeEvent("OnFadeToBlackBeginEventReceived") == FadeEvent::Block);
+    expect(fadeEvent("OnFadeToBlackEndEventReceived") == FadeEvent::Block);
+    expect(fadeEvent("ReloadSaveAfterFadeToBlack") == FadeEvent::Block);
+    expect(fadeEvent("QuickLoadSaveAfterFadeToBlack") == FadeEvent::Block);
+    expect(fadeEvent("OnFadeToGameBeginEventReceived") == FadeEvent::Block);
+    expect(fadeEvent("OnFadeToGameEndEventReceived") == FadeEvent::Resume);
+    expect(fadeEvent("OnFadeToGameAnimationOver") == FadeEvent::Resume);
+    expect(fadeEvent("Other") == FadeEvent::Unrelated);
     auto text = serialize(slots, "character");
     Slots loaded{};
     std::istringstream correct(text), wrong(text), shortFile(text.substr(0, 40)), bad(text + "I 00000001\n");

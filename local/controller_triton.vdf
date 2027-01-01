@@ -310,6 +310,7 @@
 					{
 						"bindings"
 						{
+							"binding"		"key_press F5, , "
 						}
 					}
 				}

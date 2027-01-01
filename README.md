@@ -1,5 +1,7 @@
 # Twin Wheels for Steam Controller
 
+[![Windows build and tests](https://github.com/Obbut/oblivion-remastered-steam-controller-wheels/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/Obbut/oblivion-remastered-steam-controller-wheels/actions/workflows/build.yml)
+
 Twin Wheels turns each trackpad on the **2026 Steam Controller** into an eight-slot shortcut wheel for **The Elder Scrolls IV: Oblivion Remastered**. Your original LB Quick Keys wheel stays unchanged, giving you 24 shortcuts in total.
 
 On Windows, the plugin reads touch and pressure directly from the controller (Triton). Steam Input handles the rest of the layout. The 2015 Steam Controller and Steam Deck are unsupported.
@@ -24,11 +26,11 @@ Both wheels start empty. Mix spells, scrolls, equipment, ammo and consumables on
 Developed on the Steam version **1.512.105.0** with [OBSE64](https://www.nexusmods.com/oblivionremastered/mods/282) 0.2.2 and [Address Library for OBSE Plugins](https://www.nexusmods.com/oblivionremastered/mods/4475). Other game versions are untested.
 
 1. Install OBSE64 and the Address Library. Configure the game's Steam launch to load OBSE64.
-2. [Build the plugin](#build-from-source). With the game closed, copy `build\windows\x64\releasedbg\ImprovedWheelMenu.dll` and [local/ImprovedWheelMenu.ini](local/ImprovedWheelMenu.ini) into `OblivionRemastered\Binaries\Win64\OBSE\Plugins\` under the game directory. Back up any existing files first. Twin Wheels and Improved Wheels Plus use the same DLL and INI names, so install only one.
+2. Download **TwinWheels-windows-x64.zip** from [Releases](https://github.com/Obbut/oblivion-remastered-steam-controller-wheels/releases) or the artifacts on a [successful build](https://github.com/Obbut/oblivion-remastered-steam-controller-wheels/actions/workflows/build.yml). With the game closed, extract it into the game folder, alongside the existing `OblivionRemastered` directory. Back up any existing Improved Wheels Plus files first. Both mods use the same DLL and INI names, so install only one.
 3. In Steam Input for Oblivion Remastered, set both trackpads to **None** and clear their click bindings. Leave LB and the stick clicks alone. The [example layout](local/controller_triton.vdf) also binds L4 to F5 for quicksave. That binding is optional.
 4. Launch through Steam with the controller connected. Load a character and open Inventory or Magic to make the first assignment.
 
-The `dist` folder contains the upstream distribution files. Use the INI linked above for Twin Wheels.
+Check that `ImprovedWheelMenu.dll` and `ImprovedWheelMenu.ini` are directly inside `OblivionRemastered\Binaries\Win64\OBSE\Plugins`. The ZIP leaves your Steam Input layout alone.
 
 ### Adjust the feel
 
@@ -53,6 +55,10 @@ xmake build -y Tests
 .\build\windows\x64\releasedbg\Tests.exe
 ```
 
+Run `python .github/package.py` after building to create the install ZIP with the DLL, [default settings](local/ImprovedWheelMenu.ini) and notices.
+
+Every push and pull request runs the Windows build and tests. A pushed tag such as `v1.2.3` sets the plugin version and publishes the tested install ZIP and a source ZIP including both submodules. Untagged builds use version `0.0.0`.
+
 The [trackpad code](src/twin) handles controller input, gestures, wheel rendering, menu markers and character slots. The [tests](tests/TwinTests.cpp) exercise the input and assignment logic without launching the game.
 
 ## Credits and license
@@ -61,4 +67,4 @@ Twin Wheels is based on **[Improved Wheels Plus](https://github.com/cfa911/Obliv
 
 I added the Steam Controller wheels, pressure and haptic handling, trackpad assignments and menu markers. [SteamlessController](https://github.com/ddeverill/SteamlessController/blob/main/src/steam/SteamController.cpp) provided a reference for the Triton haptic commands.
 
-[GPL-3.0-or-later](LICENSE) with the [modding exception](EXCEPTIONS). See the [copyright notice](dist/NOTICE.md) and [third-party notices](dist/THIRD_PARTY_NOTICES.md).
+[GPL-3.0-or-later](LICENSE) with the [modding exception](EXCEPTIONS). See the [copyright notice](NOTICE.md) and [third-party notices](THIRD_PARTY_NOTICES.md).

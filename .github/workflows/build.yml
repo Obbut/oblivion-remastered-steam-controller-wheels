@@ -1,0 +1,89 @@
+name: Build and release
+
+on:
+  push:
+    branches: ['**']
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Windows x64
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      - uses: xmake-io/github-action-setup-xmake@3a1a5dddfc7fa625d9a698738334bf55655a861a # v1
+        with:
+          xmake-version: '3.1.3'
+
+      - name: Configure
+        run: |
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            if ($env:GITHUB_REF_NAME -cnotmatch '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') {
+              throw 'Release tags must look like v1.2.3'
+            }
+            $env:TWIN_WHEELS_VERSION = $env:GITHUB_REF_NAME.Substring(1)
+            "TWIN_WHEELS_VERSION=$env:TWIN_WHEELS_VERSION" >> $env:GITHUB_ENV
+          }
+          xmake f -y -p windows -a x64 -m releasedbg
+
+      - name: Build plugin
+        run: xmake build -y ImprovedWheelMenu
+
+      - name: Build tests
+        run: xmake build -y Tests
+
+      - name: Run tests
+        run: .\build\windows\x64\releasedbg\Tests.exe
+
+      - name: Package and verify
+        run: python .github/package.py
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: TwinWheels-windows-x64.zip
+          archive: false
+          if-no-files-found: error
+          retention-days: 7
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.ref_type == 'tag'
+        with:
+          path: TwinWheels-source.zip
+          archive: false
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    name: Publish GitHub release
+    needs: build
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: TwinWheels-*.zip
+          merge-multiple: true
+          skip-decompress: true
+
+      - name: Publish tested archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          unzip -tq TwinWheels-windows-x64.zip
+          unzip -tq TwinWheels-source.zip
+          gh release create "$GITHUB_REF_NAME" TwinWheels-windows-x64.zip TwinWheels-source.zip \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --title "Twin Wheels $GITHUB_REF_NAME" \
+            --notes "Download **TwinWheels-windows-x64.zip** and extract it into the Oblivion Remastered game folder. Follow the [setup instructions](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/README.md#setup) for OBSE64 and Steam Input. **TwinWheels-source.zip** includes the pinned submodules."

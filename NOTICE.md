@@ -3,7 +3,7 @@
 Copyright (C) 2026 ApocryphaRealm
 
 This is a modified version of Improved Wheel Menu (https://github.com/ApocryphaRealm/ImprovedWheelMenuOR, 1.0.1). The changes are
-marked in the source history and listed in `CHANGELOG.md`(versions 1.1.0 to 2.7.0, "Improved Wheel - Keyboard and Better Controller Support"); the modifications are
+marked in the source history and the [upstream changelog](https://github.com/cfa911/Oblivion-Remastered---Mod---Improved-Wheels-Plus/blob/2d7191fcf45e51ba35d111331c7db3ab959a2813/CHANGELOG.md). These modifications are
 Copyright (C) 2026 cfa911 and released under the same licence.
 
 This program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public

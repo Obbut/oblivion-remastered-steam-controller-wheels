@@ -1,13 +1,7 @@
 #pragma once
 
-// ============================================================================================================
-// The game's own item quick keys, read and moved. An inventory item is on quick key N when one of its extra data
-// lists carries ExtraQuickKey (type 0x55) with keyID N at +0x18 (read in game 2026-09-29 with TestBench re.quickkeys;
-// the UI shows slot N+1). The game keeps ONE item per key, and the save stores it - so the active entry of each
-// Equipment slot is simply the item carrying that key, and the wheel's other entries are ours (Wheels.cpp).
-//
-// Every call here walks or changes the player's inventory: game thread only (the controller read is on it).
-// ============================================================================================================
+// Twin Wheels uses read-only access to the game's shortcut bindings.
+// Inventory actions run through the game's normal equip and use methods.
 
 namespace inventory
 {
@@ -35,11 +29,11 @@ namespace inventory
 
 	int           PositionOf(std::uint32_t a_formID);   // where the item sits in the player's item list (-1 = not carried)
 
-	void ClearKey(std::uint32_t a_formID);            // takes every quick key off that item
-	void ClearSlot(int a_key);                        // takes quick key N off whichever item has it
-	void SweepNativeSpellKeys();                      // empties every native hotkey slot that holds a SPELL (items stay); TES thread only, cheap enough for every pass
-	bool ClearAllNativeKeys();                        // the game's own clear of every native hotkey, spells too (TES thread only; false = not done)
-	bool SetKey(std::uint32_t a_formID, int a_key);   // puts quick key N on that item (and off any other item)
+	// Disabled compatibility calls for the unused upstream wheel manager.
+	void ClearKey(std::uint32_t);
+	void ClearSlot(int);
+	bool ClearAllNativeKeys();
+	bool SetKey(std::uint32_t, int);
 
 	std::string Identity();                           // what the wheel files are keyed on: the save's CharacterId, else PlayerName() (IWP-039); bSavingByPlayerName: the name without the seed
 	std::string CharacterId();                        // the save's CharacterId as "XXXXXXXX-XXXXXXXX-XXXXXXXX-XXXXXXXX", "" while the game reports none

@@ -24,8 +24,10 @@ namespace
 
 int ReviewFixTests();
 
+void TwinTests();
 int main()
 {
+	TwinTests();
 	using textutil::IconAssetPath;
 	using textutil::Wide;
 

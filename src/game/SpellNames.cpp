@@ -22,7 +22,7 @@ namespace spellnames
 
 		std::filesystem::path NamesFile(const std::string& a_character)
 		{
-			return settings::PluginFolder() / L"ImprovedWheelsPlus" / L"Assignments" / (wheelstorage::SafeName(a_character) + ".spells");
+			return settings::PluginFolder() / L"TwinWheels" / (wheelstorage::SafeName(a_character) + ".spells");
 		}
 
 		// the names of the character now playing are in g_displayNames (false = no player yet, or a file that is not ours)

@@ -79,6 +79,7 @@ namespace wheels
 	// radial has closed (on nothing). The result is read back from the item and logged ("USE result")
 	void QuickUse(int a_slot);   // active wheel slot directly, no radial/input simulation
 	void UseNow(int a_slot, const char* a_how, bool a_stayOpen = false);   // a_stayOpen: a consumable is used at once and the radial stays up
+	void SelectMagic(std::uint32_t id, int a_slot);
 	void UseMagic(int a_slot);                 // the radial closed on a slot of the Magic wheel: that spell becomes the one cast
 	// While the radial closes on a Magic or Ammo slot, the game's own close would use the item on ITS key of that slot (a potion on
 	// the Equipment wheel's slot 3 as a spell of slot 3 was chosen): the key is taken off that item until the radial has closed.

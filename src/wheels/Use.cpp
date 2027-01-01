@@ -381,7 +381,12 @@ namespace wheels
 			logger::info("wheels: Magic slot {} has no spell known in this save", a_slot + 1);
 			return;
 		}
-		const auto id = slot.entries[known];
+		SelectMagic(slot.entries[known], a_slot);
+    }
+
+    void SelectMagic(std::uint32_t id, int a_slot)
+    {
+        if (!id || !rows::PlayerHasMagicEntry(id)) return;
 		if (inventory::IsScroll(id)) {
 			// Native scroll selection readies the Book's enchantment as selected magic.
 			if (inventory::Has(id)) {
@@ -392,7 +397,6 @@ namespace wheels
 					auto* pc = RE::PlayerCharacter::GetSingleton();
 					auto* book = RE::TESForm::LookupByID<RE::TESObjectBOOK>(id);
 					if (!pc || !book) return;
-					inventory::SweepNativeSpellKeys();
 					// This native setter toggles the same scroll off; wheel selection must not.
 					if (pc->selectedScroll != book) {
 						static REL::Relocation<void (*)(RE::PlayerCharacter*, RE::TESObjectBOOK*)> setScroll{ REL::ID(406971) };
@@ -421,7 +425,6 @@ namespace wheels
 			testhread::Post([formID] {
 				// The save can change after input was queued: ownership must still hold on the TES thread.
 				if (!rows::PlayerHasSpell(formID)) return;
-				inventory::SweepNativeSpellKeys();   // the game's own key must find no spell of its own to select once we have chosen
 				auto* pc = RE::PlayerCharacter::GetSingleton();
 				auto* sp = RE::TESForm::LookupByID<RE::SpellItem>(formID);
 				if (!pc || !sp || pc->selectedSpell == static_cast<RE::MagicItem*>(sp)) return;

@@ -1,3 +1,4 @@
+#include "twin/Touch.h"
 #include "slowtime/SlowTime.h"
 #include "slowtime/SlowTimeLease.h"
 #include "ammo/Ammo.h"
@@ -24,7 +25,8 @@ namespace slowtime
 		static Lease lease;
 		static reflect::Handle previousWorld;
 		const auto now = GetTickCount64();
-		if (now < g_next) return;
+		// Release our time change before Oblivion handles LB, even on a fast handoff.
+		if (now < g_next && (twin::open() || !lease.OwnsTime())) return;
 		g_next = now + 50; // real time, including while simulation is slowed
 		auto* world = static_cast<UE::UWorld*>(UE::UWorld::GetSingleton());
 		if (!world) { lease.Forget(); previousWorld = {}; return; }
@@ -37,7 +39,7 @@ namespace slowtime
 		auto* im = RE::InterfaceManager::GetInstance(false, false);
 		const bool ready = data && !data->saveLoadGame && !data->clearingData && !data->loadingFiles &&
 			player && !player->deadFlag && im && im->menuMode == 1;
-		const bool open = quickkeys::RadialOpen() || ammo::Open();
+		const bool open = twin::open();
 		const bool wanted = ready && !quickkeys::PanelOpen() && g_close.Allows(open, quickkeys::OpenCount());
 		if (!wanted && !lease.OwnsTime()) {
 			lease.Update(false, 1.0f, 1.0f, [](float) { return true; });   // reset an external-writer block for the next opening

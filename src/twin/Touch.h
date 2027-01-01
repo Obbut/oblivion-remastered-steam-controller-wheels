@@ -12,7 +12,6 @@ struct Pad
     short x{}, y{};
     bool down{}, click{};
     unsigned pressure{};
-    bool stickClick{};
 };
 using Sample = std::array<Pad, 2>;
 
@@ -27,11 +26,9 @@ inline bool decode(std::span<const unsigned char> r, Sample &out)
         return false;
     auto word = [&](size_t i) { return static_cast<short>(r[i] | (r[i + 1] << 8)); };
     out[0] = {
-        word(off),       word(off + 2), bool(r[5] & 2), bool(r[5] & 4), static_cast<unsigned short>(word(off + 4)),
-        bool(r[3] & 128)};
+        word(off),       word(off + 2), bool(r[5] & 2), bool(r[5] & 4), static_cast<unsigned short>(word(off + 4))};
     out[1] = {
-        word(off + 6),  word(off + 8), bool(r[4] & 32), bool(r[4] & 64), static_cast<unsigned short>(word(off + 10)),
-        bool(r[2] & 32)};
+        word(off + 6),  word(off + 8), bool(r[4] & 32), bool(r[4] & 64), static_cast<unsigned short>(word(off + 10))};
     return true;
 }
 
@@ -55,7 +52,7 @@ struct Gesture
         return true;
     }
     // First contact owns the wheel. One click per contact, no action on release.
-    int feed(const Sample &s)
+    int feed(const Sample &s, unsigned pressureThreshold = 0)
     {
         if (!s[0].down && !s[1].down)
         {
@@ -83,7 +80,8 @@ struct Gesture
             if (slot < 0 || std::abs(std::remainder(angle - 45. * slot, 360.)) > 26.)
                 slot = radialselection::KeyAt(p.x, p.y);
         }
-        if (!p.click)
+        // Zero opts into the firmware click bit. Otherwise only the chosen pressure counts.
+        if (pressureThreshold ? p.pressure < pressureThreshold : !p.click)
             return -1;
         pressed = true;
         if (slot < 0)
@@ -91,30 +89,20 @@ struct Gesture
         return side * 8 + slot;
     }
 };
-// Only borrow L3/R3 for pad presses while the corresponding physical stick is up.
-// A Steam packet may trail the release. Consume that edge but never use it to fire after lift.
-struct ClickRelay
+// Triton output report 0x82, addressed to the same HID collection as the input.
+// Left = 0, right = 1. Command 2 is a single click at the default gain.
+inline bool makeClick(std::span<unsigned char> report, unsigned side)
 {
-    std::array<std::uint64_t, 2> touched{};
-    void track(const Sample &sample, std::uint64_t now)
-    {
-        for (int i = 0; i < 2; ++i)
-            if (sample[i].down)
-                touched[i] = now;
-    }
-    bool consume(int side, const Sample &sample, std::uint64_t now, Gesture &gesture, int &fired) const
-    {
-        if (sample[side].stickClick || !touched[side] || now - touched[side] >= 80)
-            return false;
-        if (gesture.side == side && !gesture.pressed && sample[side].down && fired < 0)
-        {
-            auto clicked = sample;
-            clicked[side].click = true;
-            fired = gesture.feed(clicked);
-        }
-        return true;
-    }
-};
+    if (side > 1 || report.size() < 4)
+        return false;
+    for (auto &byte : report)
+        byte = 0;
+    report[0] = 0x82;
+    report[1] = static_cast<unsigned char>(side);
+    report[2] = 2;
+    return true;
+}
+void requestClick(unsigned device, unsigned side);
 struct Input
 {
     Sample sample{};

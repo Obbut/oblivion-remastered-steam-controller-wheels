@@ -7,6 +7,8 @@ namespace settings
 {
 	struct Values
 	{
+		int padPressure = 4000;   // [Trackpads] uClickPressure, zero selects the firmware's click bit
+		bool padHaptics = true;   // [Trackpads] bClickHaptics
 		bool slowTime = true; // [Wheel] bSlowTime: the world slows while a gameplay wheel is open (on by default; 0 turns it off)
 		int slowTimePercent = 10; // [Wheel] uSlowTimePercent: 1-99, 10 = one tenth speed
 		int  logLevel = 3;        // [Log] uLogLevel: 0 trace, 1 debug, 2 info, 3 warn (the default: warnings and errors only), 4 error

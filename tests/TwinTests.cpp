@@ -86,30 +86,38 @@ void TwinTests()
     expect(g.feed(sample) < 0 && g.side == -1);
     for (int side = 0; side < 2; ++side)
     {
-        ClickRelay relay;
+        std::array<unsigned char, 64> command{};
+        command.fill(0xff);
+        expect(makeClick(command, side));
+        expect(command[0] == 0x82 && command[1] == side && command[2] == 2);
+        for (size_t j = 3; j < command.size(); ++j)
+            expect(command[j] == 0);
+        expect(!makeClick(command, 2));
+        expect(!makeClick(std::span(command).first(3), side));
+
+        // Physical stick presses never act as pad presses, even during or after a glide.
+        r.fill(0);
+        r[0] = 0x42;
+        r[2] = 0x20;
+        r[3] = 0x80;
+        r[side == 0 ? 5 : 4] = side == 0 ? 2 : 32;
+        r[21 + 6 * side] = 0x70;
+        expect(decode(r, sample) && sample[side].down && !sample[side].click);
         g = {};
-        sample = {};
-        sample[side] = {0, 27000, true, false, side == 0 ? 7754u : 6904u};
-        relay.track(sample, 1000);
-        int fired = g.feed(sample);
-        expect(fired == -1);
-        expect(!relay.consume(1 - side, sample, 1000, g, fired));
-        sample[side].stickClick = true;
-        expect(!relay.consume(side, sample, 1000, g, fired) && fired == -1);
-        sample[side].stickClick = false;
-        expect(relay.consume(side, sample, 1000, g, fired) && fired == side * 8);
+        for (unsigned pressure : {0u, 262u, 841u, 3999u, 4000u, 6904u, 7754u, 14068u, 23444u, 1u, 4000u})
+        {
+            r[22 + 6 * side] = static_cast<unsigned char>(pressure);
+            r[23 + 6 * side] = static_cast<unsigned char>(pressure >> 8);
+            expect(decode(r, sample) && sample[side].pressure == pressure);
+            int expected = (pressure == 4000 && !g.pressed) ? side * 8 : -1;
+            expect(g.feed(sample, 4000) == expected);
+        }
+        expect(g.feed({}, 4000) == -1);
+        expect(g.feed(sample, 4000) == side * 8);
+        g.feed({});
         sample[side].click = true;
-        fired = g.feed(sample);
-        expect(fired == -1);
-        expect(relay.consume(side, sample, 1001, g, fired) && fired == -1);
-        g.feed({});
-        fired = g.feed(sample);
-        expect(fired == side * 8);
-        expect(relay.consume(side, sample, 1002, g, fired) && fired == side * 8);
-        g.feed({});
-        fired = -1;
-        expect(relay.consume(side, {}, 1050, g, fired) && fired == -1);
-        expect(!relay.consume(side, {}, 1081, g, fired));
+        expect(g.feed(sample, 5000) == -1);
+        expect(g.feed(sample, 0) == side * 8);
     }
     for (int native = 0; native < 3; ++native)
     {

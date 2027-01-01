@@ -19,7 +19,7 @@ namespace pad
 		// ran the assign there) - it is passed straight through, untouched, so every rule and every inventory change
 		// stays on the game thread.
 		DWORD g_gameThread = 0;
-        // We use the upstream game-thread callback only. Only consume trackpad clicks and the clear shortcut.
+        // We use the upstream game-thread callback only. Only the X clear shortcut can consume a gamepad button.
         DWORD WINAPI Chained(DWORD user, XINPUT_STATE* state)
         {
             static thread_local bool inside = false;
@@ -34,10 +34,10 @@ namespace pad
                 if (rc==ERROR_SUCCESS && state) {
                     static DWORD offset=0;
                     static WORD previousMask=0;
-                    const WORD mask=buttons ^ state->Gamepad.wButtons;
+                    const WORD mask=(buttons ^ state->Gamepad.wButtons) & XINPUT_GAMEPAD_X;
                     if (mask!=previousMask) ++offset;
                     previousMask=mask;
-                    state->Gamepad.wButtons=buttons;
+                    state->Gamepad.wButtons ^= mask;
                     state->dwPacketNumber+=offset;
                 }
                 inside = false;

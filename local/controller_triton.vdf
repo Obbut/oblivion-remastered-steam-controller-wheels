@@ -1,14 +1,14 @@
 "controller_mappings"
 {
     "version" "3"
-    "revision" "1"
+    "revision" "2"
     "title" "Oblivion - Twin Wheels"
-    "description" "Gamepad and two click-to-select trackpads"
+    "description" "Gamepad with both trackpads unbound for Twin Wheels"
     "controller_type" "controller_triton"
     "controller_caps" "1096925183"
     "export_type" "unknown"
     "major_revision" "0"
-    "minor_revision" "1"
+    "minor_revision" "2"
     "Timestamp" "0"
 	"group"
 	{
@@ -222,48 +222,6 @@
 	}
 	"group"
 	{
-		"id"		"10"
-		"mode"		"single_button"
-		"inputs"
-		{
-			"click"
-			{
-				"activators"
-				{
-					"Soft_Press"
-					{
-						"bindings"
-						{
-							"binding"		"xinput_button JOYSTICK_RIGHT"
-						}
-					}
-				}
-			}
-		}
-	}
-	"group"
-	{
-		"id"		"11"
-		"mode"		"single_button"
-		"inputs"
-		{
-			"click"
-			{
-				"activators"
-				{
-					"Soft_Press"
-					{
-						"bindings"
-						{
-							"binding"		"xinput_button JOYSTICK_LEFT"
-						}
-					}
-				}
-			}
-		}
-	}
-	"group"
-	{
 		"id"		"7"
 		"mode"		"switches"
 		"inputs"
@@ -378,8 +336,6 @@
 		{
 			"7"		"switch active"
 			"0"		"button_diamond active"
-			"11"		"left_trackpad active"
-			"10"		"right_trackpad active"
 			"3"		"joystick active"
 			"4"		"left_trigger active"
 			"5"		"right_trigger active"

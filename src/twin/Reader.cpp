@@ -1,4 +1,5 @@
-// Read only the Valve 2026 controller collections. No feature writes or mode changes.
+// Valve 2026 controller collections. The only output is a one-shot trackpad click.
+// No feature writes, mode changes, virtual input or persistent controller settings.
 #include "twin/Touch.h"
 #include <windows.h>
 #include <setupapi.h>
@@ -18,10 +19,16 @@ namespace twin
 {
 namespace
 {
+struct Click
+{
+    unsigned device{}, side{};
+    ULONGLONG time{};
+};
 struct Inbox
 {
     std::mutex guard;
     std::deque<Input> queue;
+    Click click{};
 };
 // Process lifetime, like the OBSE frame callback. No static thread join under loader lock.
 Inbox &inbox()
@@ -35,7 +42,47 @@ struct Reader
     OVERLAPPED io{};
     std::wstring path;
     std::array<unsigned char, 1024> buffer{};
-    DWORD length{};
+    DWORD length{}, outputLength{};
+    bool warned = false;
+    void click(unsigned side)
+    {
+        // Run only on the reader thread. A separate handle keeps input usable if output is denied.
+        if (warned)
+            return;
+        std::array<unsigned char, 64> report{};
+        bool ok = false;
+        if (outputLength && makeClick(std::span(report).first(outputLength), side))
+        {
+            HANDLE out = CreateFileW(path.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                                     OPEN_EXISTING, FILE_FLAG_OVERLAPPED, nullptr);
+            if (out != INVALID_HANDLE_VALUE)
+            {
+                OVERLAPPED tx{};
+                tx.hEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+                if (tx.hEvent)
+                {
+                    DWORD sent = 0;
+                    ok = WriteFile(out, report.data(), outputLength, &sent, &tx) != FALSE;
+                    if (!ok && GetLastError() == ERROR_IO_PENDING)
+                    {
+                        if (WaitForSingleObject(tx.hEvent, 25) != WAIT_OBJECT_0)
+                            CancelIoEx(out, &tx);
+                        ok = GetOverlappedResult(out, &tx, &sent, TRUE) != FALSE;
+                    }
+                    ok = ok && sent == outputLength;
+                    CloseHandle(tx.hEvent);
+                }
+                CloseHandle(out);
+            }
+        }
+        if (!ok)
+        {
+            warned = true;
+#ifndef TWIN_PROBE
+            logger::warn("Twin Wheels: pad haptics unavailable on device {}. Pressure selection stays enabled.", index);
+#endif
+        }
+    }
     unsigned index{};
     bool pending = false;
 #ifdef TWIN_PROBE
@@ -70,6 +117,17 @@ struct Reader
             return false;
         HIDP_CAPS caps{};
         auto result = HidP_GetCaps(pp, &caps);
+        // Confirm this collection advertises report 0x82 with three payload bytes.
+        if (result == HIDP_STATUS_SUCCESS && caps.OutputReportByteLength >= 4 &&
+            caps.OutputReportByteLength <= 64 && caps.NumberOutputValueCaps)
+        {
+            USHORT count = caps.NumberOutputValueCaps;
+            std::vector<HIDP_VALUE_CAPS> values(count);
+            if (HidP_GetValueCaps(HidP_Output, values.data(), &count, pp) == HIDP_STATUS_SUCCESS)
+                for (auto &v : values)
+                    if (v.ReportID == 0x82 && v.BitSize == 8 && v.ReportCount == 3)
+                        outputLength = caps.OutputReportByteLength;
+        }
         HidD_FreePreparsedData(pp);
         if (result != HIDP_STATUS_SUCCESS || caps.InputReportByteLength < 30 ||
             caps.InputReportByteLength > buffer.size())
@@ -162,7 +220,7 @@ void scan(Readers &readers)
             continue;
         reader->index = ++serial;
 #ifdef TWIN_PROBE
-        std::printf("Collection %u, input size %lu\n", reader->index, reader->length);
+        std::printf("Collection %u, input %lu, click output %lu\n", reader->index, reader->length, reader->outputLength);
 #endif
         readers.push_back(std::move(reader));
     }
@@ -179,6 +237,12 @@ bool pop(Input &input)
     box.queue.pop_front();
     return true;
 }
+void requestClick(unsigned device, unsigned side)
+{
+    auto &box = inbox();
+    std::scoped_lock lock(box.guard);
+    box.click = {device, side, GetTickCount64()};
+}
 void start()
 {
     std::thread([] {
@@ -192,6 +256,17 @@ void start()
                 nextScan = GetTickCount64() + 3000;
             }
             std::erase_if(readers, [](auto &r) { return !r->pump(); });
+            Click click;
+            {
+                auto &box = inbox();
+                std::scoped_lock lock(box.guard);
+                click = box.click;
+                box.click = {};
+            }
+            if (click.device && GetTickCount64() - click.time <= 50)
+                for (auto &reader : readers)
+                    if (reader->index == click.device)
+                        reader->click(click.side);
             Sleep(readers.empty() ? 250 : 3);
         }
     }).detach();

@@ -138,11 +138,7 @@ bool allowed(Menu menu)
            !interop::ControllerKeyboardOpen() && !interop::AmfMenuOpen() && !interop::TweenMenuOpen();
 }
 
-// Steam's per-game single-button pads carry the normal haptic click over L3/R3.
-// Physical stick clicks pass through. The hardware click bits also work without that binding.
-constexpr WORD clicks[2] = {XINPUT_GAMEPAD_LEFT_THUMB, XINPUT_GAMEPAD_RIGHT_THUMB};
-WORD previous = 0, swallow = 0;
-ClickRelay relay;
+bool previousX = false, clearing = false;
 } // namespace
 
 bool open()
@@ -151,9 +147,13 @@ bool open()
 }
 void tick(WORD &buttons)
 {
-    const WORD pressed = buttons & ~previous;
-    previous = buttons;
-    swallow &= buttons;
+    // Only the explicit X clear shortcut can consume a button. Stick clicks always pass through.
+    const bool xDown = (buttons & XINPUT_GAMEPAD_X) != 0;
+    const bool pressedX = xDown && !previousX;
+    previousX = xDown;
+    clearing = clearing && xDown;
+    if (clearing)
+        buttons &= ~XINPUT_GAMEPAD_X;
     const auto now = GetTickCount64();
     Input packet;
     int fired = -1;
@@ -165,7 +165,6 @@ void tick(WORD &buttons)
         source = 0;
         last = 0;
         sample = {};
-        relay = {};
     }
     while (pop(packet))
     {
@@ -175,14 +174,14 @@ void tick(WORD &buttons)
             gesture.cancel();
             source = 0;
             sample = {};
-            relay = {};
             fired = -1;
             continue;
         }
         static bool logged = false;
         if (!logged)
         {
-            logger::info("Twin Wheels: receiving Steam Controller (2026) reports");
+            logger::info("Twin Wheels: Steam Controller (2026) reporting, pressure {}, haptics {}",
+                         settings::Get().padPressure, settings::Get().padHaptics);
             logged = true;
         }
         if (source && packet.device != source)
@@ -199,7 +198,6 @@ void tick(WORD &buttons)
             continue;
         }
         source = packet.device;
-        relay.track(sample, now);
         if (gesture.side < 0 && !gesture.waitUp)
         {
             context = menus::Active();
@@ -212,23 +210,10 @@ void tick(WORD &buttons)
             logger::info("Twin Wheels: {} pad opened in {}", sample[0].down ? "left" : "right", menus::Name(context));
             refresh = true;
         }
-        fired = gesture.feed(sample);
+        fired = gesture.feed(sample, settings::Get().padPressure);
         if (fired >= 0)
             break;
     }
-    for (int i = 0; i < 2; ++i)
-    {
-        if (sample[i].stickClick)
-            swallow &= ~clicks[i];
-        if ((pressed & clicks[i]) && relay.consume(i, sample, now, gesture, fired))
-        {
-            swallow |= clicks[i];
-            if (gesture.side == i)
-                logger::debug("Twin Wheels: Steam pad click {}", i);
-        }
-    }
-    buttons &= ~swallow;
-    // Test L3 after removing the Steam trackpad relay. Physical L3 stays available.
     if (gesture.side < 0 ||
         gesture.yieldToGame((buttons & XINPUT_GAMEPAD_LEFT_SHOULDER) != 0,
                             context != Menu::kNone && (buttons & XINPUT_GAMEPAD_LEFT_THUMB) != 0,
@@ -245,10 +230,10 @@ void tick(WORD &buttons)
         return;
     }
     bool assigning = context != Menu::kNone;
-    const bool clear = assigning && gesture.slot >= 0 && !gesture.pressed && (pressed & XINPUT_GAMEPAD_X);
-    if (assigning && (pressed & XINPUT_GAMEPAD_X))
+    const bool clear = assigning && gesture.slot >= 0 && !gesture.pressed && pressedX;
+    if (assigning && pressedX)
     {
-        swallow |= XINPUT_GAMEPAD_X;
+        clearing = true;
         buttons &= ~XINPUT_GAMEPAD_X;
     }
     if (clear)
@@ -266,6 +251,8 @@ void tick(WORD &buttons)
     visible = true;
     if (fired >= 0 && !quickkeys::GameMessageUp())
     {
+        if (!clear && settings::Get().padHaptics)
+            requestClick(source, gesture.side);
         feedback = assigning ? assign(fired, clear) : activate(fired);
         logger::info("Twin Wheels: slot {} {}", fired + 1, feedback);
         show(slots, gesture.side, gesture.slot, assigning, feedback, true);

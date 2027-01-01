@@ -6,11 +6,17 @@ from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
 
 plugins = 'OblivionRemastered/Binaries/Win64/OBSE/Plugins'
-docs = ('LICENSE', 'EXCEPTIONS', 'NOTICE.md', 'THIRD_PARTY_NOTICES.md')
+# Vortex's root installer skips files without a filename extension.
+docs = {
+    'LICENSE.txt': 'LICENSE',
+    'EXCEPTIONS.txt': 'EXCEPTIONS',
+    'NOTICE.md': 'NOTICE.md',
+    'THIRD_PARTY_NOTICES.md': 'THIRD_PARTY_NOTICES.md',
+}
 files = {
     f'{plugins}/ImprovedWheelMenu.dll': 'build/windows/x64/releasedbg/ImprovedWheelMenu.dll',
     f'{plugins}/ImprovedWheelMenu.ini': 'local/ImprovedWheelMenu.ini',
-    **{f'{plugins}/TwinWheels/{name}': name for name in docs},
+    **{f'{plugins}/TwinWheels/{name}': src for name, src in docs.items()},
 }
 
 binary = 'TwinWheels-windows-x64.zip'

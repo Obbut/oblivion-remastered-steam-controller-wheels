@@ -4,6 +4,11 @@
 
 Twin Wheels turns each trackpad on the **2026 Steam Controller** into an eight-slot shortcut wheel for **The Elder Scrolls IV: Oblivion Remastered**. Your original LB Quick Keys wheel stays unchanged, giving you 24 shortcuts in total.
 
+> [!IMPORTANT]
+> **Keep Steam Input enabled. Set both trackpads to None.**
+>
+> In Steam, open Oblivion Remastered's **Controller Layout → Edit Layout → Trackpads**. Set **Left Trackpad Behavior** and **Right Trackpad Behavior** to **None**. Clear any remaining trackpad click bindings. Twin Wheels reads the pads directly. Vortex and manual installs both leave your Steam Input layout alone.
+
 ![Cycling through spells, switching trackpad wheels and returning to Shocking Touch outside the Imperial City](docs/switch-wheels.gif)
 
 On Windows, the plugin reads touch and pressure directly from the controller (Triton). Steam Input handles the rest of the layout. The 2015 Steam Controller and Steam Deck are unsupported.
@@ -31,12 +36,15 @@ Both wheels start empty. Mix spells, scrolls, equipment, ammo and consumables on
 
 Developed on the Steam version **1.512.105.0** with [OBSE64](https://www.nexusmods.com/oblivionremastered/mods/282) 0.2.2 and [Address Library for OBSE Plugins](https://www.nexusmods.com/oblivionremastered/mods/4475). Other game versions are untested.
 
-1. Install OBSE64 and the Address Library. Configure the game's Steam launch to load OBSE64.
-2. Download **TwinWheels-windows-x64.zip** from [Releases](https://github.com/Obbut/oblivion-remastered-steam-controller-wheels/releases) or the artifacts on a [successful build](https://github.com/Obbut/oblivion-remastered-steam-controller-wheels/actions/workflows/build.yml). With the game closed, extract it into the game folder, alongside the existing `OblivionRemastered` directory. Back up any existing Improved Wheels Plus files first. Both mods use the same DLL and INI names, so install only one.
-3. In Steam Input for Oblivion Remastered, set both trackpads to **None** and clear their click bindings. Leave LB and the stick clicks alone. The [example layout](local/controller_triton.vdf) also binds L4 to F5 for quicksave. That binding is optional.
-4. Launch through Steam with the controller connected. Load a character and open Inventory or Magic to make the first assignment.
+1. Install OBSE64 and the Address Library. Configure the game's Steam launch to load OBSE64. Close the game before installing Twin Wheels.
+2. Install Twin Wheels using one of these methods.
+   - **Vortex** — With the [Oblivion Remastered extension](https://www.nexusmods.com/site/mods/1270) active, install the mod archive, enable it and deploy. Select the Windows ZIP if you use **Install From File**.
+   - **Manual** — Extract [TwinWheels-windows-x64.zip](https://github.com/Obbut/oblivion-remastered-steam-controller-wheels/releases/latest/download/TwinWheels-windows-x64.zip) into the game folder so the existing `OblivionRemastered` directory merges with the one in the ZIP.
+3. Confirm both trackpads are set to **None** as described above. Launch through Steam with the controller connected. Open Inventory or Magic to make your first assignment.
 
-Check that `ImprovedWheelMenu.dll` and `ImprovedWheelMenu.ini` are directly inside `OblivionRemastered\Binaries\Win64\OBSE\Plugins`. The ZIP leaves your Steam Input layout alone.
+**Compatibility.** Twin Wheels and Improved Wheels Plus use the same DLL and INI filenames. Back up your settings and disable Improved Wheels Plus before installing Twin Wheels.
+
+Check that `ImprovedWheelMenu.dll` and `ImprovedWheelMenu.ini` are directly inside `OblivionRemastered\Binaries\Win64\OBSE\Plugins`.
 
 ### Adjust the feel
 
@@ -46,7 +54,7 @@ Edit `ImprovedWheelMenu.ini` with the game closed. Under `[Trackpads]`, raise `u
 
 - Assignments live in `OBSE\Plugins\TwinWheels\` and are shared across saves for the same character. Back up this folder before changing your load order. Slots refer to game form IDs.
 - If the pads do nothing, check `Documents\My Games\Oblivion Remastered\OBSE\Logs\ImprovedWheelMenu.log` for the Twin Wheels load and controller messages. If touching a pad also moves the camera, check the per-game Steam Input bindings.
-- To uninstall, close the game, remove the two plugin files and restore your previous Steam Input layout. Keep the character folder if you want to reuse your assignments.
+- To uninstall, close the game. Remove the mod in Vortex and deploy, or remove the DLL and INI if you installed manually. Restore your previous Steam Input layout. Keep the character folder if you want to reuse your assignments.
 
 ## Build from source
 

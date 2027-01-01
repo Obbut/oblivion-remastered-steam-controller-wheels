@@ -1,3 +1,5 @@
+> **Upstream reference.** This document describes Improved Wheels Plus 2.7.0. See the [Twin Wheels README](README.md) for Steam Controller setup and controls.
+
 # Improved Wheel Menu (PerfectedWheelerOR) - changelog
 
 Written as changes happen, not reconstructed afterwards (rule 61). Started 2026-09-29; the history before this file is

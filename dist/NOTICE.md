@@ -26,3 +26,9 @@ commit 9fbb74d628134ab4ea3a3cf5c0ed3f7eeabbd01d), both GPL-3.0; the modding exce
 template is kept in the source repository as `EXCEPTIONS`.
 
 Components under other licences, with their notices: `THIRD_PARTY_NOTICES.md`.
+
+## Twin Wheels
+
+Steam Controller trackpad support, wheel interaction, assignment storage and menu indicators
+were added on 2027-01-01 by Robbert Brandsma. These changes are distributed under GPL-3.0-or-later.
+The upstream copyright and license notices above remain in effect.

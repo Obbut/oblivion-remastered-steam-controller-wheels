@@ -1,3 +1,5 @@
+Upstream Improved Wheels Plus files. See the Twin Wheels README in the repository root for installation.
+
 Improved Wheel - Keyboard and Better Controller Support
 =======================================================
 Version 2.7.0

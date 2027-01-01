@@ -1,3 +1,5 @@
+> **Upstream reference.** This document describes Improved Wheels Plus 2.7.0. See the [Twin Wheels README](README.md) for Steam Controller setup and controls.
+
 # Improved Wheels Plus — User Documentation
 
 For version **2.4.2**. [Nexus page](https://www.nexusmods.com/oblivionremastered/mods/5713) · [Change history](CHANGELOG.md)

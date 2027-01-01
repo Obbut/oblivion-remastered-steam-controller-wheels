@@ -15,6 +15,7 @@
 #include "wheels/Wheels.h"
 
 #include "twin/Touch.h"
+#include "twin/RowMarks.h"
 
 namespace
 {
@@ -31,6 +32,7 @@ namespace
                 quickkeys::Tick();
                 menus::Tick();
                 rows::Tick();
+                twin::watchRows();
                 if (!installed) {
                     installed = true;
                     if (!testhread::Install()) logger::error("Twin Wheels: game action queue unavailable");

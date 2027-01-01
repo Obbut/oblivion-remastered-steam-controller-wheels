@@ -14,6 +14,27 @@ struct Slot
     bool operator==(const Slot &) const = default;
 };
 using Slots = std::array<Slot, 16>;
+// The same scroll can be reached from both lists. A form ID identifies the
+// assignment independently of the list and the pad used to make it.
+inline bool assigned(const Slots &slots, std::uint32_t id)
+{
+    if (!id)
+        return false;
+    for (auto s : slots)
+        if (s.id == id)
+            return true;
+    return false;
+}
+
+// Call only for non-native marks. A recycled row can still have our old paint.
+enum class MarkerChange { Keep, Show, Hide };
+inline MarkerChange markerChange(const Slots &slots, std::uint32_t id, bool painted)
+{
+    const bool want = assigned(slots, id);
+    if (painted == want)
+        return MarkerChange::Keep;
+    return want ? MarkerChange::Show : MarkerChange::Hide;
+}
 inline std::string serialize(const Slots &slots, const std::string &character)
 {
     std::ostringstream stream;
@@ -40,13 +61,24 @@ inline bool parse(std::istream &stream, const std::string &character, Slots &slo
     }
     if (std::getline(stream, line) || !stream.eof())
         return false;
+    // Older builds allowed duplicates. Keep the first slot in memory and leave
+    // the original file alone until the player next changes an assignment.
+    for (size_t i = 0; i < candidate.size(); ++i)
+        for (size_t j = 0; j < i; ++j)
+            if (candidate[i].id == candidate[j].id)
+                candidate[i] = {};
     slots = candidate;
     return true;
 }
 inline Slots change(Slots slots, int index, Slot chosen)
 {
     auto &slot = slots.at(index);
-    slot = (slot == chosen) ? Slot{} : chosen;
+    const bool clear = !chosen.id || slot.id == chosen.id;
+    if (chosen.id)
+        for (auto &old : slots)
+            if (old.id == chosen.id)
+                old = {};
+    slot = clear ? Slot{} : chosen;
     return slots;
 }
 } // namespace twin

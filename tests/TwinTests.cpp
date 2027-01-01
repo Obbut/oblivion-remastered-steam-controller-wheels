@@ -193,5 +193,31 @@ void TwinTests()
     expect(change(slots, 15, slots[15])[15] == Slot{});
     expect(change(slots, 8, {})[8] == Slot{});
     expect(change(slots, 0, {789, true})[0] == Slot{789, true});
+    // Moving is atomic, including when a scroll is selected from a different list.
+    Slots moved{};
+    expect(!assigned(moved, 0));
+    moved = change(moved, 0, {101, true});
+    moved = change(moved, 5, {202, false});
+    expect(assigned(moved, 101) && assigned(moved, 202));
+    moved = change(moved, 5, {101, true});
+    expect(moved[0] == Slot{} && moved[5].id == 101 && !assigned(moved, 202));
+    moved = change(moved, 15, {101, true});
+    expect(moved[5] == Slot{} && moved[15].id == 101 && assigned(moved, 101));
+    moved = change(moved, 4, {101, false});
+    expect(moved[15] == Slot{} && moved[4].id == 101);
+    expect(change(moved, 4, {101, true}) == Slots{});
+    moved[7] = moved[12] = {101, true};
+    moved[13] = {203, false};
+    std::istringstream legacy(serialize(moved, "character"));
+    expect(parse(legacy, "character", loaded));
+    expect(loaded[4].id == 101 && loaded[7] == Slot{} && loaded[12] == Slot{} && loaded[13].id == 203);
+    expect(!assigned(change(loaded, 4, {}), 101));
+    expect(markerChange(loaded, 101, false) == MarkerChange::Show);
+    expect(markerChange(loaded, 101, true) == MarkerChange::Keep);
+    expect(markerChange(loaded, 202, true) == MarkerChange::Hide);
+    expect(markerChange(loaded, 0, true) == MarkerChange::Hide);
+    expect(markerChange(loaded, 202, false) == MarkerChange::Keep);
+    expect(markerChange(change(loaded, 4, {}), 101, true) == MarkerChange::Hide);
+    expect(markerChange(change(loaded, 15, {101, true}), 101, true) == MarkerChange::Keep);
     std::printf("Twin Wheels: %d checks passed\n", checks);
 }

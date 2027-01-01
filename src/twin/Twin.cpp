@@ -1,5 +1,6 @@
 #include "twin/Touch.h"
 #include "twin/Panel.h"
+#include "twin/RowMarks.h"
 #include "core/Settings.h"
 #include "core/AtomicFile.h"
 #include "engine/Reflect.h"
@@ -99,6 +100,7 @@ std::string assign(int index, bool clear)
         return "Save failed";
     }
     slots = next;
+    markRows(context, slots);
     logger::info("Twin Wheels: saved slot {}", index + 1);
     return slots[index].id ? "Assigned" : "Cleared";
 }
@@ -190,6 +192,12 @@ void tick(WORD &buttons)
         buttons &= ~XINPUT_GAMEPAD_X;
     const auto now = GetTickCount64();
     const bool ready = settled();
+    // Load the list markers before the user ever touches a pad this session.
+    const auto menu = ready ? menus::Active() : Menu::kNone;
+    if (menu == Menu::kNone || load(inventory::Identity()))
+        markRows(menu, slots);
+    else
+        markRows(menu, Slots{});
     if (!ready && gesture.side >= 0)
     {
         close();

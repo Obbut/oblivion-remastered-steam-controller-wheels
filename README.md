@@ -39,6 +39,11 @@ Both wheels start empty. Mix spells, scrolls, equipment, ammo and consumables on
 Developed on the Steam version **1.512.105.0** with [OBSE64](https://www.nexusmods.com/oblivionremastered/mods/282) 0.2.2 and [Address Library for OBSE Plugins](https://www.nexusmods.com/oblivionremastered/mods/4475). Other game versions are untested.
 
 1. Install OBSE64 and the Address Library. Configure the game's Steam launch to load OBSE64. Close the game before installing Twin Wheels.
+   - **Steam Deck** — Use this as the game's launch option to start OBSE64:
+
+     ```text
+     bash -c 'exec "${@/OblivionRemastered.exe/OblivionRemastered/Binaries/Win64/obse64_loader.exe}"' -- %command%
+     ```
 2. Install Twin Wheels using one of these methods.
    - **Vortex** — With the [Oblivion Remastered extension](https://www.nexusmods.com/site/mods/1270) active, install the mod archive, enable it and deploy. Select the Windows ZIP if you use **Install From File**.
    - **Manual** — Extract [TwinWheels-windows-x64.zip](https://github.com/Obbut/oblivion-remastered-steam-controller-wheels/releases/latest/download/TwinWheels-windows-x64.zip) into the game folder so the existing `OblivionRemastered` directory merges with the one in the ZIP.

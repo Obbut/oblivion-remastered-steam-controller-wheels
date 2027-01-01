@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 #include <mutex>
+#include <condition_variable>
 #include <deque>
 #include <thread>
 #include <algorithm>
@@ -23,12 +24,14 @@ struct Click
 {
     unsigned device{}, side{};
     ULONGLONG time{};
+    Edge edge{};
 };
 struct Inbox
 {
     std::mutex guard;
     std::deque<Input> queue;
-    Click click{};
+    std::deque<Click> clicks;
+    std::condition_variable wake;
 };
 // Process lifetime, like the OBSE frame callback. No static thread join under loader lock.
 Inbox &inbox()
@@ -44,14 +47,14 @@ struct Reader
     std::array<unsigned char, 1024> buffer{};
     DWORD length{}, outputLength{};
     bool warned = false;
-    void click(unsigned side)
+    void click(unsigned side, Edge edge)
     {
         // Run only on the reader thread. A separate handle keeps input usable if output is denied.
         if (warned)
             return;
         std::array<unsigned char, 64> report{};
         bool ok = false;
-        if (outputLength && makeClick(std::span(report).first(outputLength), side))
+        if (outputLength && makeClick(std::span(report).first(outputLength), side, edge))
         {
             HANDLE out = CreateFileW(path.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
                                      OPEN_EXISTING, FILE_FLAG_OVERLAPPED, nullptr);
@@ -237,11 +240,12 @@ bool pop(Input &input)
     box.queue.pop_front();
     return true;
 }
-void requestClick(unsigned device, unsigned side)
+void requestClick(unsigned device, unsigned side, Edge edge)
 {
     auto &box = inbox();
     std::scoped_lock lock(box.guard);
-    box.click = {device, side, GetTickCount64()};
+    box.clicks.push_back({device, side, GetTickCount64(), edge});
+    box.wake.notify_one();
 }
 void start()
 {
@@ -259,15 +263,19 @@ void start()
             Click click;
             {
                 auto &box = inbox();
-                std::scoped_lock lock(box.guard);
-                click = box.click;
-                box.click = {};
+                std::unique_lock lock(box.guard);
+                box.wake.wait_for(lock, std::chrono::milliseconds(readers.empty() ? 250 : 2),
+                                  [&]{ return !box.clicks.empty(); });
+                if (!box.clicks.empty())
+                {
+                    click = box.clicks.front();
+                    box.clicks.pop_front();
+                }
             }
             if (click.device && GetTickCount64() - click.time <= 50)
                 for (auto &reader : readers)
                     if (reader->index == click.device)
-                        reader->click(click.side);
-            Sleep(readers.empty() ? 250 : 3);
+                        reader->click(click.side, click.edge);
         }
     }).detach();
 }

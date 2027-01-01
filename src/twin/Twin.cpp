@@ -3,6 +3,8 @@
 #include "core/Settings.h"
 #include "core/AtomicFile.h"
 #include "engine/Reflect.h"
+#include "engine/PEHook.h"
+#include "engine/Ui.h"
 #include "engine/TesThread.h"
 #include "game/Rows.h"
 #include "game/SessionContext.h"
@@ -123,6 +125,55 @@ std::string activate(int index)
     return s.magic ? "Readied" : "Selected";
 }
 
+// The remaster's level transition outlasts the legacy menu and player flags.
+std::atomic<ULONGLONG> fadeUntil{};
+void onLevelEvent(UE::UObject *, UE::UFunction *fn, void *)
+{
+    if (!fn)
+        return;
+    const auto &name = pe::FunctionName(fn);
+    if (name == "OnFadeToBlackBeginEventReceived" || name == "QuickLoadSaveAfterFadeToBlack" ||
+        name == "ReloadSaveAfterFadeToBlack")
+        fadeUntil = GetTickCount64() + 30000;
+    else if (name == "OnFadeToGameBeginEventReceived")
+        fadeUntil = GetTickCount64() + 2200;
+    else
+        return;
+    logger::info("Twin Wheels: {}", name);
+}
+
+// Observe transitions every frame, even when nobody is touching a pad.
+bool settled(ULONGLONG now)
+{
+    static Transition gate;
+    static sessionepoch::Token previous{};
+    static const UE::UObject *world = nullptr;
+    if (!reflect::Ok())
+        return gate.ready(now, false, true, false);
+    static bool watching = false;
+    static ULONGLONG retry = 0;
+    if (!watching && now >= retry)
+    {
+        retry = now + 1000;
+        watching = pe::Watch(ui::Class(L"/Script/Altar.VLevelChangeData"), &onLevelEvent);
+    }
+    const auto current = sessioncontext::Current();
+    auto *next = static_cast<UE::UObject *>(UE::UWorld::GetSingleton());
+    const bool changed = previous != current || world != next;
+    previous = current;
+    world = next;
+    if (!next || !current.context.ready)
+        return gate.ready(now, false, true, changed);
+    auto *pc = RE::PlayerCharacter::GetSingleton();
+    auto *im = RE::InterfaceManager::GetInstance(false, false);
+    if (!pc || !im)
+        return gate.ready(now, false, true, changed);
+    const bool playing = im->menuMode == 1;
+    const bool loading = pc->loadingFromMainMenu || (playing && pc->controlsDisabled);
+    const bool active = !im->lockMenuModeForFade && (playing || menus::Active() != Menu::kNone);
+    return gate.ready(now, active, loading, changed, playing) && now >= fadeUntil.load();
+}
+
 const char* blocked(Menu menu)
 {
     DWORD owner = 0;
@@ -156,6 +207,12 @@ void tick(WORD &buttons)
     if (clearing)
         buttons &= ~XINPUT_GAMEPAD_X;
     const auto now = GetTickCount64();
+    const bool ready = settled(now);
+    if (!ready && gesture.side >= 0)
+    {
+        close();
+        gesture.cancel();
+    }
     Input packet;
     int fired = -1;
     bool refresh = false;
@@ -189,22 +246,12 @@ void tick(WORD &buttons)
             continue;
         sample = packet.sample;
         last = packet.time;
-        if (!sample[0].down && !sample[1].down)
+        const bool touching = sample[0].down || sample[1].down;
+        if (touching && gesture.side < 0 && !gesture.waitUp)
         {
-            source = 0;
-            gesture.feed(sample);
-            if (fired >= 0)
-                break;
-            close();
-            continue;
-        }
-        source = packet.device;
-        if (gesture.side < 0 && !gesture.waitUp)
-        {
+            source = packet.device;
             context = menus::Active();
-            const auto* reason = blocked(context);
-            // A loaded game may have no save-menu view model. Match upstream's
-            // character fallback so this never prevents the wheel from opening.
+            const auto* reason = ready ? blocked(context) : "loading or fading";
             if (reason || !load(inventory::Identity()))
             {
                 logger::info("Twin Wheels: {} pad ignored in {} ({})", sample[0].down ? "left" : "right",
@@ -216,11 +263,19 @@ void tick(WORD &buttons)
             logger::info("Twin Wheels: {} pad opened in {}", sample[0].down ? "left" : "right", menus::Name(context));
             refresh = true;
         }
+        const int before = gesture.side;
         fired = gesture.feed(sample, settings::Get().padPressure);
+        const int side = gesture.side >= 0 ? gesture.side : before;
+        if (side >= 0 && gesture.edge != Edge::None && settings::Get().padHaptics)
+            requestClick(packet.device, side, gesture.edge);
+        if (!touching)
+            source = 0;
         if (fired >= 0)
             break;
+        if (gesture.side < 0)
+            close();
     }
-    if (gesture.side < 0 ||
+    if ((gesture.side < 0 && fired < 0) || !ready ||
         gesture.yieldToGame((buttons & XINPUT_GAMEPAD_LEFT_SHOULDER) != 0,
                             context != Menu::kNone && (buttons & XINPUT_GAMEPAD_LEFT_THUMB) != 0,
                             quickkeys::PanelOpen() || quickkeys::RadialOpen()))
@@ -236,8 +291,8 @@ void tick(WORD &buttons)
         return;
     }
     bool assigning = context != Menu::kNone;
-    const bool clear = assigning && gesture.slot >= 0 && !gesture.pressed && pressedX;
-    if (assigning && pressedX)
+    const bool clear = assigning && gesture.slot >= 0 && !gesture.pressed && !gesture.spent && pressedX;
+    if (assigning && gesture.side >= 0 && pressedX)
     {
         clearing = true;
         buttons &= ~XINPUT_GAMEPAD_X;
@@ -245,9 +300,20 @@ void tick(WORD &buttons)
     if (clear)
     {
         fired = gesture.side * 8 + gesture.slot;
-        gesture.pressed = true;
+        gesture.spent = true;
     }
-    if (!show(slots, gesture.side, gesture.slot, assigning, feedback, refresh))
+    if (fired >= 0 && !quickkeys::GameMessageUp())
+    {
+        feedback = assigning ? assign(fired, clear) : activate(fired);
+        logger::info("Twin Wheels: slot {} {}", fired + 1, feedback);
+        refresh = true;
+    }
+    if (gesture.side < 0)
+    {
+        close();
+        return;
+    }
+    if (!show(slots, gesture, assigning, feedback, refresh))
     {
         logger::warn("Twin Wheels: unable to display wheel");
         close();
@@ -257,13 +323,5 @@ void tick(WORD &buttons)
     if (!visible)
         logger::info("Twin Wheels: wheel visible, slot {}", gesture.slot+1);
     visible = true;
-    if (fired >= 0 && !quickkeys::GameMessageUp())
-    {
-        if (!clear && settings::Get().padHaptics)
-            requestClick(source, gesture.side);
-        feedback = assigning ? assign(fired, clear) : activate(fired);
-        logger::info("Twin Wheels: slot {} {}", fired + 1, feedback);
-        show(slots, gesture.side, gesture.slot, assigning, feedback, true);
-    }
 }
 } // namespace twin

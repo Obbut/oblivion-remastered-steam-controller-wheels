@@ -1,6 +1,7 @@
 #pragma once
 #include "input/RadialSelection.h"
 #include <array>
+#include <algorithm>
 #include <cstdint>
 #include <span>
 #include <cmath>
@@ -32,17 +33,40 @@ inline bool decode(std::span<const unsigned char> r, Sample &out)
     return true;
 }
 
-struct Gesture
+// Raw position remains continuous. Only a settled target can capture a click.
+struct Pointer
 {
-    int side = -1, slot = -1;
-    bool waitUp = false, pressed = false;
+    double x{}, y{};
+    int slot = -1;
+    void track(const Pad &p)
+    {
+        const double r = std::hypot(p.x, p.y);
+        const double reach = std::min(r / 24576., 1.10);
+        x = r ? p.x * reach / r : 0.;
+        y = r ? p.y * reach / r : 0.;
+        if (reach < .36)
+            slot = -1;
+        else if (reach >= .42 || slot >= 0)
+        {
+            const double degrees = radialselection::ClockwiseDegrees(p.x, p.y);
+            // Adjacent sectors overlap slightly so a thumb resting on a seam never flickers.
+            if (slot < 0 || std::abs(std::remainder(degrees - slot * 45., 360.)) > 24.)
+                slot = radialselection::KeyAt(p.x, p.y);
+        }
+    }
+};
+
+enum class Edge { None, Press, Release };
+struct Gesture : Pointer
+{
+    int side = -1;
+    bool waitUp = false, pressed = false, spent = false;
+    Edge edge{};
     void cancel()
     {
-        side = slot = -1;
+        *this = {};
         waitUp = true;
-        pressed = false;
     }
-    // A native wheel has priority, including on the frame before its widget appears.
     bool yieldToGame(bool lb, bool assignmentButton, bool nativeWidget)
     {
         if (!lb && !assignmentButton && !nativeWidget)
@@ -51,58 +75,102 @@ struct Gesture
             cancel();
         return true;
     }
-    // First contact owns the wheel. One click per contact, no action on release.
+    // Capture on pressure down. A contact can release its click and lift in the same HID report.
     int feed(const Sample &s, unsigned pressureThreshold = 0)
     {
-        if (!s[0].down && !s[1].down)
+        edge = Edge::None;
+        if (side < 0)
         {
-            *this = {};
+            if (!s[0].down && !s[1].down)
+                *this = {};
+            else if (!waitUp)
+                side = s[0].down ? 0 : 1;
+            if (side < 0)
+                return -1;
+        }
+        const auto &p = s[side];
+        if (spent)
+        {
+            if (!p.down)
+            {
+                *this = {};
+                waitUp = s[0].down || s[1].down;
+            }
             return -1;
         }
-        if (waitUp)
+        if (!pressed && p.down)
+        {
+            track(p);
+            if (pressureThreshold ? p.pressure >= pressureThreshold : p.click)
+            {
+                pressed = true;
+                edge = Edge::Press;
+            }
             return -1;
-        if (side < 0)
-            side = s[0].down ? 0 : 1;
-        const auto &p = s[side];
+        }
+        if (p.down && (pressureThreshold ? p.pressure > pressureThreshold * 55 / 100 : p.click))
+            return -1;
+        int result = -1;
+        if (pressed)
+        {
+            pressed = false;
+            spent = true;
+            if (slot >= 0)
+                result = side * 8 + slot;
+            edge = Edge::Release;
+        }
         if (!p.down)
         {
-            cancel();
-            return -1;
+            side = slot = -1;
+            waitUp = s[0].down || s[1].down;
+            spent = false;
         }
-        if (pressed)
-            return -1;
-        const double radius = std::hypot(p.x, p.y) / 32768.;
-        if (radius < 0.20)
-            slot = -1;
-        else if (radius > 0.27)
-        {
-            double angle = radialselection::ClockwiseDegrees(p.x, p.y);
-            if (slot < 0 || std::abs(std::remainder(angle - 45. * slot, 360.)) > 26.)
-                slot = radialselection::KeyAt(p.x, p.y);
-        }
-        // Zero opts into the firmware click bit. Otherwise only the chosen pressure counts.
-        if (pressureThreshold ? p.pressure < pressureThreshold : !p.click)
-            return -1;
-        pressed = true;
-        if (slot < 0)
-            return -1;
-        return side * 8 + slot;
+        return result;
     }
 };
+
+// A load may return to the same player and world. Also watch frame stalls and
+// the transition from non-game menus into play, including on the very first load.
+struct Transition
+{
+    uint64_t previous{}, until{};
+    bool playable = false, firstPlay = true;
+    bool ready(uint64_t now, bool active, bool loading, bool newSession, bool playing = false)
+    {
+        const bool stalled = previous && now > previous + 550;
+        previous = now;
+        if (newSession)
+            firstPlay = true;
+        if (loading || newSession || stalled)
+            until = std::max<uint64_t>(until, now + 2400);
+        // Initial streaming can continue for several seconds after the last legacy fade.
+        if (playing && firstPlay && !loading)
+        {
+            until = std::max<uint64_t>(until, now + 9500);
+            firstPlay = false;
+        }
+        if (active && !playable && until < now + 280)
+            until = now + 280;
+        playable = active && !loading;
+        return playable && now >= until;
+    }
+};
+
 // Triton output report 0x82, addressed to the same HID collection as the input.
 // Left = 0, right = 1. Command 2 is a single click at the default gain.
-inline bool makeClick(std::span<unsigned char> report, unsigned side)
+inline bool makeClick(std::span<unsigned char> report, unsigned side, Edge edge)
 {
-    if (side > 1 || report.size() < 4)
+    if (edge == Edge::None || side > 1 || report.size() < 4)
         return false;
     for (auto &byte : report)
         byte = 0;
     report[0] = 0x82;
     report[1] = static_cast<unsigned char>(side);
     report[2] = 2;
+    report[3] = static_cast<unsigned char>(edge == Edge::Release ? -3 : 0);
     return true;
 }
-void requestClick(unsigned device, unsigned side);
+void requestClick(unsigned device, unsigned side, Edge edge);
 struct Input
 {
     Sample sample{};

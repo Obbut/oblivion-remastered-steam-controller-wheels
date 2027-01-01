@@ -1,4 +1,4 @@
-#include "twin/Touch.h"
+#include "twin/Cursor.h"
 #include "twin/Slots.h"
 #include <cstdio>
 #include <cstdlib>
@@ -55,11 +55,11 @@ void TwinTests()
         expect(g.feed({}) < 0 && g.side == -1);
         expect(g.feed(sample) < 0);
         sample[side].click = true;
-        expect(g.feed(sample) == n);
+        expect(g.feed(sample) < 0 && g.pressed && g.edge == Edge::Press);
         for (int tick = 0; tick < 300; tick++)
             expect(g.feed(sample) < 0 && g.side == side);
         sample[side].click = false;
-        expect(g.feed(sample) < 0 && g.side == side && g.slot == key);
+        expect(g.feed(sample) == n && g.side == side && g.slot == key && g.edge == Edge::Release);
         expect(g.feed({}) < 0 && g.side == -1);
         slots = change(slots, n, {unsigned(300 + n), n % 2 == 1});
     }
@@ -88,12 +88,13 @@ void TwinTests()
     {
         std::array<unsigned char, 64> command{};
         command.fill(0xff);
-        expect(makeClick(command, side));
+        expect(makeClick(command, side, Edge::Press));
         expect(command[0] == 0x82 && command[1] == side && command[2] == 2);
         for (size_t j = 3; j < command.size(); ++j)
             expect(command[j] == 0);
-        expect(!makeClick(command, 2));
-        expect(!makeClick(std::span(command).first(3), side));
+        expect(makeClick(command, side, Edge::Release) && command[3] == 253);
+        expect(!makeClick(command, 2, Edge::Press));
+        expect(!makeClick(std::span(command).first(3), side, Edge::Press));
 
         // Physical stick presses never act as pad presses, even during or after a glide.
         r.fill(0);
@@ -104,20 +105,21 @@ void TwinTests()
         r[21 + 6 * side] = 0x70;
         expect(decode(r, sample) && sample[side].down && !sample[side].click);
         g = {};
-        for (unsigned pressure : {0u, 262u, 841u, 3999u, 4000u, 6904u, 7754u, 14068u, 23444u, 1u, 4000u})
+        for (unsigned pressure : {0u, 262u, 841u, 3999u, 4000u, 6904u, 7754u, 14068u, 23444u, 3990u, 2201u, 1u, 4000u})
         {
             r[22 + 6 * side] = static_cast<unsigned char>(pressure);
             r[23 + 6 * side] = static_cast<unsigned char>(pressure >> 8);
             expect(decode(r, sample) && sample[side].pressure == pressure);
-            int expected = (pressure == 4000 && !g.pressed) ? side * 8 : -1;
+            int expected = (pressure == 1 && g.pressed) ? side * 8 : -1;
             expect(g.feed(sample, 4000) == expected);
         }
         expect(g.feed({}, 4000) == -1);
-        expect(g.feed(sample, 4000) == side * 8);
-        g.feed({});
+        expect(g.feed(sample, 4000) == -1);
+        expect(g.feed({},4000)==side*8 && g.side==-1 && g.edge==Edge::Release);
         sample[side].click = true;
         expect(g.feed(sample, 5000) == -1);
-        expect(g.feed(sample, 0) == side * 8);
+        expect(g.feed(sample, 0) == -1);
+        expect(g.feed({}) == side*8);
     }
     for (int native = 0; native < 3; ++native)
     {
@@ -133,9 +135,42 @@ void TwinTests()
             expect(!g.yieldToGame(false, false, false));
             expect(g.feed(sample) == -1 && g.side == -1);
             g.feed({});
-            expect(g.feed(sample) == side * 8 + 2);
+            expect(g.feed(sample) == -1);
+            expect(g.feed({}) == side*8+2);
         }
     }
+    g = {};
+    sample = {};
+    Cursor cursor;
+    for (int degree=0; degree<360; ++degree)
+    {
+        const double a = degree * std::numbers::pi / 180.;
+        sample[0]={short(19000*std::sin(a)),short(19000*std::cos(a)),true,false};
+        expect(g.feed(sample)<0 && g.slot>=0);
+        cursor.update(g, .008, degree==0);
+    }
+    sample[0]={0,0,true,false};
+    expect(g.feed(sample)<0 && g.slot<0);
+    cursor.update(g,.2,false);
+    expect(cursor.capture.value<.01);
+    sample[0]={22000,0,true,false,4000};
+    expect(g.feed(sample,4000)<0 && g.slot==2);
+    sample[0]={0,22000,true,false,3000};
+    expect(g.feed(sample,4000)<0 && g.slot==2);
+    expect(g.feed({},4000)==2);
+    Transition t;
+    expect(!t.ready(100,true,false,true));
+    for(unsigned i=200;i<2500;i+=100)
+        expect(!t.ready(i,true,false,false));
+    expect(t.ready(2500,true,false,false));
+    expect(!t.ready(2510,true,true,false));
+    expect(!t.ready(2520,true,false,false));
+    expect(!t.ready(6000,true,false,false));
+    Transition firstLoad;
+    expect(!firstLoad.ready(100,true,false,true,true));
+    for(unsigned i=200;i<9600;i+=100)
+        expect(!firstLoad.ready(i,true,false,false,true));
+    expect(firstLoad.ready(9600,true,false,false,true));
     auto text = serialize(slots, "character");
     Slots loaded{};
     std::istringstream correct(text), wrong(text), shortFile(text.substr(0, 40)), bad(text + "I 00000001\n");

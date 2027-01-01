@@ -178,5 +178,17 @@ void SaveEntryTests()
     expect(command[3] == 1 && command[4] == 2 && command[5] == 0 && command[6] == 0 && command[64] == 0);
     expect(makeDeckClick(command, 1, Edge::Release) && command[3] == 2 && command[6] == 253);
     expect(!makeDeckClick(command, 2, Edge::Press) && !makeDeckClick(command, 0, Edge::None));
+    // Linux's description of the Deck's controller. Only interface 2 has the trackpads.
+    const std::string node = "DRIVER=hid-steam\nHID_ID=0003:000028DE:00001205\nHID_NAME=Valve Software Steam Deck Controller\n"
+                             "HID_PHYS=usb-0000:04:00.4-3/input2\nHID_UNIQ=\nMODALIAS=hid:b0003g0103v000028DEp00001205\n";
+    expect(isDeckNode(node));
+    for (auto [from, to] : {std::pair{"/input2", "/input0"}, {"/input2", "/input1"}, {"/input2", "/input21"},
+                            {"1205\nHID_NAME", "1302\nHID_NAME"}, {"1205\nHID_NAME", "12051\nHID_NAME"}, {"HID_PHYS", "HID_NONE"}})
+    {
+        auto other = node;
+        other.replace(other.find(from), std::string_view(from).size(), to);
+        expect(!isDeckNode(other));
+    }
+    expect(!isDeckNode("") && !isDeckNode("HID_ID=0003:000028DE:00001205"));
     std::printf("Savegame and Steam Deck: %d checks passed\n", checks);
 }

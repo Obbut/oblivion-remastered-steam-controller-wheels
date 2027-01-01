@@ -1,5 +1,6 @@
 // Valve 2026 controller and Steam Deck collections. The only output is a one-shot trackpad click.
 // No mode changes, virtual input or persistent controller settings.
+// Under Proton the Deck is opened as a Linux device, because Steam hides it from Windows device lists.
 #include "twin/Touch.h"
 #include <windows.h>
 #include <setupapi.h>
@@ -46,7 +47,7 @@ struct Reader
     std::wstring path;
     std::array<unsigned char, 1024> buffer{};
     DWORD length{}, outputLength{};
-    bool warned = false, deck = false;
+    bool warned = false, deck = false, direct = false;
     bool deckClick(unsigned side, Edge edge)
     {
         std::array<unsigned char, 65> report{};
@@ -56,7 +57,10 @@ struct Reader
                                  OPEN_EXISTING, 0, nullptr);
         if (out == INVALID_HANDLE_VALUE)
             return false;
-        const bool ok = HidD_SetFeature(out, report.data(), static_cast<ULONG>(report.size())) != FALSE;
+        DWORD sent = 0;
+        const bool ok = direct ? WriteFile(out, report.data(), static_cast<DWORD>(report.size()), &sent, nullptr) &&
+                                     sent == report.size()
+                               : HidD_SetFeature(out, report.data(), static_cast<ULONG>(report.size())) != FALSE;
         CloseHandle(out);
         return ok;
     }
@@ -157,15 +161,29 @@ struct Reader
         io.hEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
         return io.hEvent != nullptr;
     }
+    bool attachDirect(const std::wstring &node)
+    {
+        file = CreateFileW(node.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
+                           FILE_FLAG_OVERLAPPED, nullptr);
+        if (file == INVALID_HANDLE_VALUE)
+            return false;
+        deck = direct = true;
+        path = node;
+        length = 64;
+        io.hEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        return io.hEvent != nullptr;
+    }
     bool pump()
     {
+        // Linux leaves out the zero report ID that Windows puts in front.
+        const DWORD skip = direct ? 1 : 0;
         for (int i = 0; i < 64; i++)
         {
             DWORD received = 0;
             if (!pending)
             {
                 ResetEvent(io.hEvent);
-                if (!ReadFile(file, buffer.data(), length, &received, &io))
+                if (!ReadFile(file, buffer.data() + skip, length, &received, &io))
                 {
                     if (GetLastError() != ERROR_IO_PENDING)
                         return false;
@@ -184,8 +202,10 @@ struct Reader
                 }
                 pending = false;
             }
+            if (!received)
+                return false;
             Input input{{}, GetTickCount64(), index, deck};
-            const std::span<const unsigned char> report(buffer.data(), received);
+            const std::span<const unsigned char> report(buffer.data(), received + skip);
             if (!(deck ? decodeDeck(report, input.sample) : decode(report, input.sample)))
                 continue;
 #ifdef TWIN_PROBE
@@ -206,9 +226,49 @@ struct Reader
     }
 };
 using Readers = std::vector<std::unique_ptr<Reader>>;
-void scan(Readers &readers)
+void add(Readers &readers, std::unique_ptr<Reader> reader)
 {
     static unsigned serial = 0;
+    reader->index = ++serial;
+#ifdef TWIN_PROBE
+    std::printf("Collection %u, input %lu, click output %lu\n", reader->index, reader->length, reader->outputLength);
+#else
+    logger::info("Twin Wheels: trackpads connected as device {} ({})", reader->index,
+                 reader->deck ? "Steam Deck" : "Steam Controller");
+#endif
+    readers.push_back(std::move(reader));
+}
+bool underWine()
+{
+    static const bool wine = GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "wine_get_version") != nullptr;
+    return wine;
+}
+void scanLinux(Readers &readers)
+{
+    if (std::any_of(readers.begin(), readers.end(), [](const auto &r) { return r->direct; }))
+        return;
+    for (int i = 0; i < 32; i++)
+    {
+        const auto node = L"hidraw" + std::to_wstring(i);
+        HANDLE file = CreateFileW((L"\\\\?\\unix\\sys\\class\\hidraw\\" + node + L"\\device\\uevent").c_str(),
+                                  GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
+        if (file == INVALID_HANDLE_VALUE)
+            continue;
+        std::array<char, 1024> text{};
+        DWORD size = 0;
+        const bool ok = ReadFile(file, text.data(), static_cast<DWORD>(text.size()), &size, nullptr) != FALSE;
+        CloseHandle(file);
+        if (!ok || !isDeckNode({text.data(), size}))
+            continue;
+        auto reader = std::make_unique<Reader>();
+        if (reader->attachDirect(L"\\\\?\\unix\\dev\\" + node))
+            return add(readers, std::move(reader));
+    }
+}
+void scan(Readers &readers)
+{
+    if (underWine())
+        scanLinux(readers);
     GUID hid{};
     HidD_GetHidGuid(&hid);
     auto devices = SetupDiGetClassDevsW(&hid, nullptr, nullptr, DIGCF_PRESENT | DIGCF_DEVICEINTERFACE);
@@ -229,7 +289,7 @@ void scan(Readers &readers)
         if (path.find(L"vid_28de") == path.npos && path.find(L"vid&000228de") == path.npos)
             continue;
         // The Deck's own keyboard and mouse are interfaces 0 and 1.
-        const bool deck = path.find(L"pid_1205") != path.npos && path.find(L"mi_02") != path.npos;
+        const bool deck = !underWine() && path.find(L"pid_1205") != path.npos && path.find(L"mi_02") != path.npos;
         if (!deck && path.find(L"pid_130") == path.npos && path.find(L"pid&130") == path.npos)
             continue;
         if (path.find(L"pid_1304") != path.npos || path.find(L"pid_1305") != path.npos)
@@ -241,11 +301,7 @@ void scan(Readers &readers)
         auto reader = std::make_unique<Reader>();
         if (!reader->attach(path.c_str()))
             continue;
-        reader->index = ++serial;
-#ifdef TWIN_PROBE
-        std::printf("Collection %u, input %lu, click output %lu\n", reader->index, reader->length, reader->outputLength);
-#endif
-        readers.push_back(std::move(reader));
+        add(readers, std::move(reader));
     }
     SetupDiDestroyDeviceInfoList(devices);
 }

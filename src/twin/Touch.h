@@ -49,6 +49,19 @@ inline bool decodeDeck(std::span<const unsigned char> r, Sample &out)
     return true;
 }
 
+// Steam tells Proton to hide the Deck's controller from games, so the plugin finds it in Linux's own device list.
+// Interface 2 carries the trackpads. Interfaces 0 and 1 are the Deck's keyboard and mouse.
+inline bool isDeckNode(std::string_view uevent)
+{
+    const auto has = [&](std::string_view line) {
+        const auto at = uevent.find(line);
+        return at != uevent.npos && (at + line.size() == uevent.size() || uevent[at + line.size()] == '\n');
+    };
+    const auto phys = uevent.find("HID_PHYS=");
+    return has("HID_ID=0003:000028DE:00001205") && phys != uevent.npos &&
+           uevent.substr(phys, uevent.find('\n', phys) - phys).ends_with("/input2");
+}
+
 // Raw position remains continuous. Only a settled target can capture a click.
 struct Pointer
 {

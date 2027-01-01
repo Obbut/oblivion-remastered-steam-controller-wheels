@@ -8,7 +8,7 @@ namespace settings
 	struct Values
 	{
 		int padPressure = 4000;   // [Trackpads] uClickPressure, zero selects the firmware's click bit
-		int deckPressure = 12000; // [Trackpads] uDeckClickPressure: on a Deck light touches reached 10348, clicks started at 19695
+		int deckPressure = 4000;  // [Trackpads] uDeckClickPressure: a light click. Recorded firm clicks on a Deck peaked at 19695 or more
 		bool padHaptics = true;   // [Trackpads] bClickHaptics
 		bool slowTime = true; // [Wheel] bSlowTime: the world slows while a gameplay wheel is open (on by default; 0 turns it off)
 		int slowTimePercent = 10; // [Wheel] uSlowTimePercent: 1-99, 10 = one tenth speed

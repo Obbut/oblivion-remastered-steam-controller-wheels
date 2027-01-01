@@ -52,7 +52,7 @@ namespace menus
 			logger::info("menus: {} {}", cls == g_inventoryClass.load() ? "inventory" : "magic menu", activated ? "activated" : "deactivated");
 		}
 
-		void TryWatch(std::atomic<UE::UClass*>& a_slot, const wchar_t* a_path, std::atomic<bool>& a_active, const char* a_what)
+		void TryWatch(std::atomic<UE::UClass*>& a_slot, const wchar_t* a_path, const char* a_what)
 		{
 			if (a_slot.load()) {
 				return;
@@ -65,18 +65,16 @@ namespace menus
 				return;
 			}
 			a_slot.store(cls);
-			// the class loads as the menu opens for the first time: that menu is the one on screen now
-			if (InMenuMode()) {
-				a_active.store(true);
-			}
-			logger::info("menus: watching the {} ({})", a_what, InMenuMode() ? "open now" : "closed");
+			// Performance Fix preloads both classes on the title screen.
+			// Only BP_OnActivated marks a menu as actually open.
+			logger::info("menus: watching the {}", a_what);
 		}
 	}
 
 	void Tick()
 	{
-		TryWatch(g_inventoryClass, kInventoryPath, g_inventoryActive, "inventory");
-		TryWatch(g_magicClass, kMagicPath, g_magicActive, "magic menu");
+		TryWatch(g_inventoryClass, kInventoryPath, "inventory");
+		TryWatch(g_magicClass, kMagicPath, "magic menu");
 	}
 
 	std::uint64_t MsSinceClosed()

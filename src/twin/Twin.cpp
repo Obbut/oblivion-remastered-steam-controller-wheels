@@ -62,7 +62,7 @@ bool load(const std::string &id)
     file = path;
     character = id;
     slots = loaded;
-    logger::info("Twin Wheels: character slots ready");
+    logger::info("Twin Wheels: character slots ready ({})", wheelstorage::IsCharacterId(id) ? "GUID" : "player fallback");
     return true;
 }
 
@@ -123,19 +123,20 @@ std::string activate(int index)
     return s.magic ? "Readied" : "Selected";
 }
 
-bool allowed(Menu menu)
+const char* blocked(Menu menu)
 {
     DWORD owner = 0;
     GetWindowThreadProcessId(GetForegroundWindow(), &owner);
-    if (owner != GetCurrentProcessId() || !reflect::Ok() || !sessioncontext::Current().context.ready)
-        return false;
+    if (owner != GetCurrentProcessId()) return "out of focus";
+    if (!reflect::Ok()) return "UI not ready";
+    if (!sessioncontext::Current().context.ready) return "no active character";
     auto *pc = RE::PlayerCharacter::GetSingleton();
-    if (!pc || pc->deadFlag || !RE::InterfaceManager::GetInstance(false, false))
-        return false;
-    if (menu == Menu::kNone && menus::AnyOpen())
-        return false;
-    return !quickkeys::GameMessageUp(false) &&
-           !interop::ControllerKeyboardOpen() && !interop::AmfMenuOpen() && !interop::TweenMenuOpen();
+    if (!pc || pc->deadFlag) return "player unavailable";
+    if (!RE::InterfaceManager::GetInstance(false, false)) return "no interface";
+    if (menu == Menu::kNone && menus::AnyOpen()) return "other menu";
+    if (quickkeys::GameMessageUp(false)) return "game dialog";
+    if (interop::ControllerKeyboardOpen() || interop::AmfMenuOpen() || interop::TweenMenuOpen()) return "other mod UI";
+    return nullptr;
 }
 
 bool previousX = false, clearing = false;
@@ -158,7 +159,7 @@ void tick(WORD &buttons)
     Input packet;
     int fired = -1;
     bool refresh = false;
-    if (last && now - last > 300)
+    if (last && now > last + 300)
     {
         close();
         gesture.cancel();
@@ -201,8 +202,13 @@ void tick(WORD &buttons)
         if (gesture.side < 0 && !gesture.waitUp)
         {
             context = menus::Active();
-            if (!allowed(context) || !load(inventory::CharacterId()))
+            const auto* reason = blocked(context);
+            // A loaded game may have no save-menu view model. Match upstream's
+            // character fallback so this never prevents the wheel from opening.
+            if (reason || !load(inventory::Identity()))
             {
+                logger::info("Twin Wheels: {} pad ignored in {} ({})", sample[0].down ? "left" : "right",
+                             menus::Name(context), reason ? reason : "slot file unavailable");
                 gesture.cancel();
                 continue;
             }
@@ -222,8 +228,8 @@ void tick(WORD &buttons)
         close();
         return;
     }
-    if (menus::Active() != context || !allowed(context) || epoch != sessioncontext::Current() ||
-        inventory::CharacterId() != character)
+    if (menus::Active() != context || blocked(context) || epoch != sessioncontext::Current() ||
+        inventory::Identity() != character)
     {
         close();
         gesture.cancel();
@@ -248,6 +254,8 @@ void tick(WORD &buttons)
         gesture.cancel();
         return;
     }
+    if (!visible)
+        logger::info("Twin Wheels: wheel visible, slot {}", gesture.slot+1);
     visible = true;
     if (fired >= 0 && !quickkeys::GameMessageUp())
     {

@@ -1,8 +1,8 @@
-# Twin Wheels for Steam Controller
+# Twin Wheels for Steam Controller and Steam Deck
 
 [![Windows build and tests](https://github.com/Obbut/oblivion-remastered-steam-controller-wheels/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/Obbut/oblivion-remastered-steam-controller-wheels/actions/workflows/build.yml)
 
-Twin Wheels turns each trackpad on the **2026 Steam Controller** into an eight-slot shortcut wheel for **The Elder Scrolls IV: Oblivion Remastered**. Your original LB Quick Keys wheel stays unchanged, giving you 24 shortcuts in total.
+Twin Wheels turns each trackpad on the **2026 Steam Controller** or **Steam Deck** into an eight-slot shortcut wheel for **The Elder Scrolls IV: Oblivion Remastered**. Your original LB Quick Keys wheel stays unchanged, giving you 24 shortcuts in total.
 
 **[Download Twin Wheels on Nexus Mods](https://www.nexusmods.com/oblivionremastered/mods/5962)**
 
@@ -13,7 +13,7 @@ Twin Wheels turns each trackpad on the **2026 Steam Controller** into an eight-s
 
 ![Cycling through spells, switching trackpad wheels and returning to Shocking Touch outside the Imperial City](docs/switch-wheels.gif)
 
-On Windows, the plugin reads touch and pressure directly from the controller (Triton). Steam Input handles the rest of the layout. The 2015 Steam Controller and Steam Deck are unsupported.
+The plugin reads touch and pressure directly from the 2026 controller (Triton) on Windows and from the built-in pads on Steam Deck. Steam Input handles the rest of the layout. The 2015 Steam Controller is unsupported.
 
 ## Using the wheels
 
@@ -50,13 +50,15 @@ Check that `ImprovedWheelMenu.dll` and `ImprovedWheelMenu.ini` are directly insi
 
 ### Adjust the feel
 
-Edit `ImprovedWheelMenu.ini` with the game closed. Under `[Trackpads]`, raise `uClickPressure` above the default of `4000` for a firmer click, lower it for a lighter click, or use `0` for the controller's own click signal. Set `bClickHaptics=0` to disable the press and release pulses. Under `[Wheel]`, `uSlowTimePercent=10` slows gameplay to 10% while a pad wheel is open. Set `bSlowTime=0` to keep normal speed.
+Edit `ImprovedWheelMenu.ini` with the game closed. Under `[Trackpads]`, raise `uClickPressure` above the default of `4000` for a firmer click, lower it for a lighter click, or use `0` for the controller's own click signal. `uDeckClickPressure` does the same on Steam Deck. Set `bClickHaptics=0` to disable the press and release pulses. Under `[Wheel]`, `uSlowTimePercent=10` slows gameplay to 10% while a pad wheel is open. Set `bSlowTime=0` to keep normal speed.
 
 ### Saves and troubleshooting
 
-- Assignments live in `OBSE\Plugins\TwinWheels\` and are shared across saves for the same character. Back up this folder before changing your load order. Slots refer to game form IDs.
+- **Assignments are part of your savegame.** Saving stores both wheels, loading brings back the wheels from that save, and they travel with the save file. Changes you never saved are gone after a reload, like everything else.
+- **Updating from 1.0** imports your existing wheels the first time you load a character. They become part of the next save you make. Saves from before 1.1 use the character's most recent layout.
+- A copy of the latest layout stays in `OBSE\Plugins\TwinWheels\`. Older saves and version 1.0 use it. Slots refer to game form IDs, so check them after changing your load order.
 - If the pads do nothing, check `Documents\My Games\Oblivion Remastered\OBSE\Logs\ImprovedWheelMenu.log` for the Twin Wheels load and controller messages. If touching a pad also moves the camera, check the per-game Steam Input bindings.
-- To uninstall, close the game. Remove the mod in Vortex and deploy, or remove the DLL and INI if you installed manually. Restore your previous Steam Input layout. Keep the character folder if you want to reuse your assignments.
+- To uninstall, close the game. Remove the mod in Vortex and deploy, or remove the DLL and INI if you installed manually. Restore your previous Steam Input layout. Your saves keep one small text entry that the game ignores. Reinstalling the mod picks it up again.
 
 ## Build from source
 

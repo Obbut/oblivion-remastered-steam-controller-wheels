@@ -34,6 +34,21 @@ inline bool decode(std::span<const unsigned char> r, Sample &out)
     return true;
 }
 
+// Steam Deck state report (type 9, interface 2). See SteamDeckStatePacket_t in SDL's steam/controller_structs.h.
+// Windows and Wine put a zero report ID in front.
+inline bool decodeDeck(std::span<const unsigned char> r, Sample &out)
+{
+    if (r.size() < 61 || r[0] != 0 || r[1] != 1 || r[2] != 0 || r[3] != 9)
+        return false;
+    r = r.subspan(1);
+    auto word = [&](size_t i) { return static_cast<unsigned short>(r[i] | (r[i + 1] << 8)); };
+    const unsigned buttons = word(8) | word(10) << 16;
+    for (unsigned side = 0; side < 2; ++side)
+        out[side] = {static_cast<short>(word(16 + 4 * side)), static_cast<short>(word(18 + 4 * side)),
+                     bool(buttons & 0x80000u << side), bool(buttons & 0x20000u << side), word(56 + 2 * side)};
+    return true;
+}
+
 // Raw position remains continuous. Only a settled target can capture a click.
 struct Pointer
 {
@@ -156,12 +171,27 @@ inline bool makeClick(std::span<unsigned char> report, unsigned side, Edge edge)
     report[3] = static_cast<unsigned char>(edge == Edge::Release ? -3 : 0);
     return true;
 }
+// Steam Deck feature report 0xEA, one click on one pad (1 left, 2 right) with the gain in the fourth byte.
+inline bool makeDeckClick(std::span<unsigned char> report, unsigned side, Edge edge)
+{
+    if (edge == Edge::None || side > 1 || report.size() < 65)
+        return false;
+    for (auto &byte : report)
+        byte = 0;
+    report[1] = 0xea;
+    report[2] = 19;
+    report[3] = static_cast<unsigned char>(side + 1);
+    report[4] = 2;
+    report[6] = static_cast<unsigned char>(edge == Edge::Release ? -3 : 0);
+    return true;
+}
 void requestClick(unsigned device, unsigned side, Edge edge);
 struct Input
 {
     Sample sample{};
     uint64_t time{};
     unsigned device{};
+    bool deck{};
 };
 void start();
 bool pop(Input &);

@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <iomanip>
 
 namespace twin
@@ -69,6 +70,15 @@ inline bool parse(std::istream &stream, const std::string &character, Slots &slo
                 candidate[i] = {};
     slots = candidate;
     return true;
+}
+// The layout inside a save belongs to that save, whatever character name it was written under.
+inline bool parse(const std::string &text, Slots &slots)
+{
+    constexpr std::string_view head = "TwinWheels 1 ";
+    if (!text.starts_with(head))
+        return false;
+    std::istringstream stream(text);
+    return parse(stream, text.substr(head.size(), text.find('\n') - head.size()), slots);
 }
 inline Slots change(Slots slots, int index, Slot chosen)
 {

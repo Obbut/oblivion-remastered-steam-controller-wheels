@@ -24,6 +24,16 @@ inline Owner owner(const std::string &player, const std::string &guid, bool byNa
     return {player, guid};
 }
 
+// Where the slots come from after the game's texts were looked at. An entry that arrived with a loaded save
+// always wins. The file covers saves from before 1.1 and entries left in memory by another character.
+enum class Origin { Save, Memory, File };
+inline Origin origin(bool present, bool ours, bool sameCharacter)
+{
+    if (present && !ours)
+        return Origin::Save;
+    return present && sameCharacter ? Origin::Memory : Origin::File;
+}
+
 enum class Stored { Missing, Loaded, Invalid };
 struct Store
 {
@@ -48,19 +58,25 @@ struct Store
     // The GUID copy finds the slots again if the seed ever changes. Its failure is harmless.
     bool save(const Owner &who, const Slots &slots) const
     {
+        Slots old{};
+        if (read(who.id, old) == Stored::Invalid)
+            keep(who.id);
         if (!atomicfile::Write(file(who.id), serialize(slots, who.id)))
             return false;
         if (!who.guid.empty())
         {
             // 1.0.0 could start a separate layout under the GUID. Keep the first one we replace.
-            Slots old{};
-            std::error_code ec;
             if (read(who.guid, old) != Stored::Missing && old != slots)
-                std::filesystem::copy_file(file(who.guid), file(who.guid).replace_extension(".slots-old"),
-                                           std::filesystem::copy_options::skip_existing, ec);
+                keep(who.guid);
             atomicfile::Write(file(who.guid), serialize(slots, who.guid));
         }
         return true;
+    }
+    void keep(const std::string &id) const
+    {
+        std::error_code ec;
+        std::filesystem::copy_file(file(id), file(id).replace_extension(".slots-old"),
+                                   std::filesystem::copy_options::skip_existing, ec);
     }
 };
 } // namespace twin

@@ -25,9 +25,11 @@ namespace
 int ReviewFixTests();
 
 void TwinTests();
+void SaveEntryTests();
 int main()
 {
 	TwinTests();
+	SaveEntryTests();
 	using textutil::IconAssetPath;
 	using textutil::Wide;
 

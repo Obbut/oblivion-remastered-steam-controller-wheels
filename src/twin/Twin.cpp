@@ -1,6 +1,7 @@
 #include "twin/Touch.h"
 #include "twin/Panel.h"
 #include "twin/RowMarks.h"
+#include "twin/SaveEntry.h"
 #include "twin/Store.h"
 #include "core/Settings.h"
 #include "engine/Reflect.h"
@@ -22,7 +23,10 @@ Gesture gesture;
 Slots slots{};
 std::string feedback;
 Owner character;
-bool stored = false;
+bool usable = false;   // the slots in memory belong to the loaded game
+bool stored = false;   // they came from or went to a save or file
+bool embedded = false; // the game's texts hold them, so the next save will
+sessionepoch::Token resolved{};
 bool visible = false;
 Menu context = Menu::kNone;
 sessionepoch::Token epoch{};
@@ -43,40 +47,74 @@ Owner playing()
     return owner(inventory::PlayerName(), inventory::CharacterId(), settings::Get().savingByPlayerName);
 }
 
-bool load()
+Store files()
 {
+    return {settings::PluginFolder() / L"TwinWheels"};
+}
+
+// Settles which slots belong to the loaded game. Call with a character in play. Cheap between checks.
+bool load(bool now)
+{
+    static ULONGLONG next = 0;
+    if (!now && GetTickCount64() < next)
+        return usable;
+    next = GetTickCount64() + 250;
     const auto who = playing();
     if (who.id.empty())
         return false;
-    if (who.id == character.id)
-    {
-        if (who.guid.empty() || who.guid == character.guid)
-            return true;
-        logger::info("Twin Wheels: character GUID now available, slots stay with this character");
-        character.guid = who.guid;
-        // Nothing was found or assigned yet. The GUID may still lead to this character's slots.
-        if (stored)
-            return true;
-    }
-    const Store store{settings::PluginFolder() / L"TwinWheels"};
-    std::error_code ec;
-    std::filesystem::create_directories(store.folder, ec);
-    if (ec)
-        return false;
+    const auto session = sessioncontext::Current();
+    // Without a load in between it is the same character, even if the game now reports another name or GUID.
+    const bool same = !character.id.empty() && (who.id == character.id || session == resolved);
+    const bool moreKnown = same && !who.guid.empty() && who.guid != character.guid;
+    const auto entry = saveentry::read();
+    const auto from = origin(entry.present, entry.ours, same);
+    // Nothing in the save and nothing new to go on: keep what this session already settled.
+    const bool settledBefore = same && session == resolved && !embedded && !(moreKnown && !stored);
+    character = {who.id, who.guid.empty() && same ? character.guid : who.guid};
+    resolved = session;
+    if (from == Origin::Memory || (from == Origin::File && settledBefore))
+        return usable;
     Slots loaded{};
-    const auto result = store.load(who, loaded);
-    if (result == Stored::Invalid)
+    const char *source = "new character";
+    if (from == Origin::Save)
     {
-        character = {};
-        logger::error("Twin Wheels: invalid assignment file preserved in {}", store.folder.string());
-        return false;
+        saveentry::accept();
+        embedded = true;
+        usable = parse(entry.text, loaded);
+        if (!usable)
+        {
+            logger::error("Twin Wheels: the slots in this save cannot be read and are left alone");
+            return false;
+        }
+        stored = true;
+        source = "savegame";
     }
-    stored = result == Stored::Loaded;
-    character = who;
+    else
+    {
+        const auto store = files();
+        std::error_code ec;
+        std::filesystem::create_directories(store.folder, ec);
+        const auto result = store.load(character, loaded);
+        usable = result != Stored::Invalid;
+        embedded = false;
+        if (!usable)
+        {
+            logger::error("Twin Wheels: invalid assignment file preserved in {}", store.folder.string());
+            return false;
+        }
+        stored = result == Stored::Loaded;
+        if (stored)
+            source = "slots file";
+        else if (same)
+            loaded = slots;
+        // Take the file's layout along in the next save, and never another character's.
+        // A character without one stays untouched until something is assigned.
+        if (stored || entry.present)
+            embedded = saveentry::write(serialize(loaded, character.id));
+    }
     slots = loaded;
-    logger::info("Twin Wheels: character slots ready ({}, {} assigned, GUID {})", stored ? "saved" : "new",
-                 std::ranges::count_if(slots, [](const Slot &s) { return s.id != 0; }),
-                 who.guid.empty() ? "pending" : "known");
+    logger::info("Twin Wheels: slots ready from {} ({} assigned, {} in the next save)", source,
+                 std::ranges::count_if(slots, [](const Slot &s) { return s.id != 0; }), embedded ? "included" : "not");
     return true;
 }
 
@@ -105,7 +143,12 @@ std::string assign(int index, bool clear)
             return "Highlight an entry";
     }
     const auto next = change(slots, index, item);
-    if (!Store{settings::PluginFolder() / L"TwinWheels"}.save(character, next))
+    // The savegame is where the slots live. The file is the backup and what version 1.0 reads.
+    embedded = saveentry::write(serialize(next, character.id));
+    const bool backup = files().save(character, next);
+    if (!backup)
+        logger::warn("Twin Wheels: could not write the slots file");
+    if (!embedded && !backup)
     {
         logger::error("Twin Wheels: could not write assignment");
         return "Save failed";
@@ -113,7 +156,7 @@ std::string assign(int index, bool clear)
     slots = next;
     stored = true;
     markRows(context, slots);
-    logger::info("Twin Wheels: saved slot {}", index + 1);
+    logger::info("Twin Wheels: saved slot {} ({})", index + 1, embedded ? "savegame" : "file only");
     return slots[index].id ? "Assigned" : "Cleared";
 }
 
@@ -186,6 +229,11 @@ const char* blocked(Menu menu)
     return nullptr;
 }
 
+unsigned threshold(bool deck)
+{
+    return deck ? settings::Get().deckPressure : settings::Get().padPressure;
+}
+
 bool previousX = false, clearing = false;
 } // namespace
 
@@ -205,8 +253,10 @@ void tick(WORD &buttons)
     const auto now = GetTickCount64();
     const bool ready = settled();
     // Load the list markers before the user ever touches a pad this session.
+    // This also brings slots from the file into the game's next save.
     const auto menu = ready ? menus::Active() : Menu::kNone;
-    if (menu == Menu::kNone || load())
+    const bool loaded = ready && load(false);
+    if (menu == Menu::kNone || loaded)
         markRows(menu, slots);
     else
         markRows(menu, Slots{});
@@ -240,8 +290,9 @@ void tick(WORD &buttons)
         static bool logged = false;
         if (!logged)
         {
-            logger::info("Twin Wheels: Steam Controller (2026) reporting, pressure {}, haptics {}",
-                         settings::Get().padPressure, settings::Get().padHaptics);
+            logger::info("Twin Wheels: {} reporting, pressure {}, haptics {}",
+                         packet.deck ? "Steam Deck" : "Steam Controller (2026)", threshold(packet.deck),
+                         settings::Get().padHaptics);
             logged = true;
         }
         if (source && packet.device != source)
@@ -254,7 +305,7 @@ void tick(WORD &buttons)
             source = packet.device;
             context = menus::Active();
             const auto* reason = ready ? blocked(context) : "loading or fading";
-            if (reason || !load())
+            if (reason || !load(true))
             {
                 logger::info("Twin Wheels: {} pad ignored in {} ({})", sample[0].down ? "left" : "right",
                              menus::Name(context), reason ? reason : "slot file unavailable");
@@ -267,7 +318,7 @@ void tick(WORD &buttons)
         }
         const int before = gesture.side;
         const int previousSlot = gesture.slot;
-        fired = gesture.feed(sample, settings::Get().padPressure);
+        fired = gesture.feed(sample, threshold(packet.deck));
         const int side = gesture.edge == Edge::Release ? before : gesture.side;
         if (gesture.side != before || gesture.slot != previousSlot)
             feedback.clear();
@@ -290,8 +341,7 @@ void tick(WORD &buttons)
         close();
         return;
     }
-    if (menus::Active() != context || blocked(context) || epoch != sessioncontext::Current() ||
-        playing().id != character.id)
+    if (menus::Active() != context || blocked(context) || epoch != sessioncontext::Current())
     {
         close();
         gesture.cancel();

@@ -1,5 +1,5 @@
-// Valve 2026 controller collections. The only output is a one-shot trackpad click.
-// No feature writes, mode changes, virtual input or persistent controller settings.
+// Valve 2026 controller and Steam Deck collections. The only output is a one-shot trackpad click.
+// No mode changes, virtual input or persistent controller settings.
 #include "twin/Touch.h"
 #include <windows.h>
 #include <setupapi.h>
@@ -46,15 +46,28 @@ struct Reader
     std::wstring path;
     std::array<unsigned char, 1024> buffer{};
     DWORD length{}, outputLength{};
-    bool warned = false;
+    bool warned = false, deck = false;
+    bool deckClick(unsigned side, Edge edge)
+    {
+        std::array<unsigned char, 65> report{};
+        if (!makeDeckClick(report, side, edge))
+            return false;
+        HANDLE out = CreateFileW(path.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                                 OPEN_EXISTING, 0, nullptr);
+        if (out == INVALID_HANDLE_VALUE)
+            return false;
+        const bool ok = HidD_SetFeature(out, report.data(), static_cast<ULONG>(report.size())) != FALSE;
+        CloseHandle(out);
+        return ok;
+    }
     void click(unsigned side, Edge edge)
     {
         // Run only on the reader thread. A separate handle keeps input usable if output is denied.
         if (warned)
             return;
         std::array<unsigned char, 64> report{};
-        bool ok = false;
-        if (outputLength && makeClick(std::span(report).first(outputLength), side, edge))
+        bool ok = deck && deckClick(side, edge);
+        if (!deck && outputLength && makeClick(std::span(report).first(outputLength), side, edge))
         {
             HANDLE out = CreateFileW(path.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
                                      OPEN_EXISTING, FILE_FLAG_OVERLAPPED, nullptr);
@@ -81,7 +94,9 @@ struct Reader
         if (!ok)
         {
             warned = true;
-#ifndef TWIN_PROBE
+#ifdef TWIN_PROBE
+            std::printf("Haptics failed on %u, error %lu\n", index, GetLastError());
+#else
             logger::warn("Twin Wheels: pad haptics unavailable on device {}. Pressure selection stays enabled.", index);
 #endif
         }
@@ -113,8 +128,10 @@ struct Reader
         if (file == INVALID_HANDLE_VALUE)
             return false;
         HIDD_ATTRIBUTES a{sizeof(a)};
-        if (!HidD_GetAttributes(file, &a) || a.VendorID != 0x28de || a.ProductID < 0x1302 || a.ProductID > 0x1305)
+        if (!HidD_GetAttributes(file, &a) || a.VendorID != 0x28de ||
+            (a.ProductID != 0x1205 && (a.ProductID < 0x1302 || a.ProductID > 0x1305)))
             return false;
+        deck = a.ProductID == 0x1205;
         PHIDP_PREPARSED_DATA pp = nullptr;
         if (!HidD_GetPreparsedData(file, &pp))
             return false;
@@ -133,7 +150,7 @@ struct Reader
         }
         HidD_FreePreparsedData(pp);
         if (result != HIDP_STATUS_SUCCESS || caps.InputReportByteLength < 30 ||
-            caps.InputReportByteLength > buffer.size())
+            caps.InputReportByteLength > buffer.size() || (deck && caps.InputReportByteLength != 65))
             return false;
         path = name;
         length = caps.InputReportByteLength;
@@ -167,8 +184,9 @@ struct Reader
                 }
                 pending = false;
             }
-            Input input{{}, GetTickCount64(), index};
-            if (!decode({buffer.data(), received}, input.sample))
+            Input input{{}, GetTickCount64(), index, deck};
+            const std::span<const unsigned char> report(buffer.data(), received);
+            if (!(deck ? decodeDeck(report, input.sample) : decode(report, input.sample)))
                 continue;
 #ifdef TWIN_PROBE
             if (!reported)
@@ -210,7 +228,9 @@ void scan(Readers &readers)
             continue;
         if (path.find(L"vid_28de") == path.npos && path.find(L"vid&000228de") == path.npos)
             continue;
-        if (path.find(L"pid_130") == path.npos && path.find(L"pid&130") == path.npos)
+        // The Deck's own keyboard and mouse are interfaces 0 and 1.
+        const bool deck = path.find(L"pid_1205") != path.npos && path.find(L"mi_02") != path.npos;
+        if (!deck && path.find(L"pid_130") == path.npos && path.find(L"pid&130") == path.npos)
             continue;
         if (path.find(L"pid_1304") != path.npos || path.find(L"pid_1305") != path.npos)
         {
@@ -281,11 +301,12 @@ void start()
 }
 } // namespace twin
 #ifdef TWIN_PROBE
-int main()
+int main(int count, char **)
 {
     twin::start();
     unsigned frames = 0, contacts[2]{}, clicks[2]{};
-    unsigned peak[2]{}, maxX[2]{}, maxY[2]{};
+    unsigned peak[2]{}, maxX[2]{}, maxY[2]{}, unclicked[2]{}, clicked[2]{~0u, ~0u};
+    bool pulsed = count < 2;
     auto end = GetTickCount64() + 4000;
     while (GetTickCount64() < end)
     {
@@ -293,12 +314,20 @@ int main()
         while (twin::pop(input))
         {
             ++frames;
+            if (!pulsed && input.device)
+            {
+                twin::requestClick(input.device, 0, twin::Edge::Press);
+                twin::requestClick(input.device, 1, twin::Edge::Press);
+                pulsed = true;
+            }
             for (int i = 0; i < 2; ++i)
             {
                 contacts[i] += input.sample[i].down;
                 clicks[i] += input.sample[i].click;
                 auto p = input.sample[i];
                 peak[i] = std::max(peak[i], p.pressure);
+                (p.click ? clicked[i] : unclicked[i]) =
+                    p.click ? std::min(clicked[i], p.pressure) : std::max(unclicked[i], p.pressure);
                 maxX[i] = std::max(maxX[i], unsigned(std::abs(p.x)));
                 maxY[i] = std::max(maxY[i], unsigned(std::abs(p.y)));
             }
@@ -306,6 +335,8 @@ int main()
         Sleep(10);
     }
     std::printf("Peak pressure %u/%u X %u/%u Y %u/%u    ", peak[0], peak[1], maxX[0], maxX[1], maxY[0], maxY[1]);
+    std::printf("Highest without click %u/%u, lowest with click %d/%d    ", unclicked[0], unclicked[1], int(clicked[0]),
+                int(clicked[1]));
     std::printf("Frames %u, contacts L/R %u/%u, clicks L/R %u/%u\n", frames, contacts[0], contacts[1], clicks[0],
                 clicks[1]);
 }

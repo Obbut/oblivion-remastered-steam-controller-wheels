@@ -8,6 +8,7 @@ namespace settings
 	struct Values
 	{
 		int padPressure = 4000;   // [Trackpads] uClickPressure, zero selects the firmware's click bit
+		int deckPressure = 4000;  // [Trackpads] uDeckClickPressure, the same for the Steam Deck
 		bool padHaptics = true;   // [Trackpads] bClickHaptics
 		bool slowTime = true; // [Wheel] bSlowTime: the world slows while a gameplay wheel is open (on by default; 0 turns it off)
 		int slowTimePercent = 10; // [Wheel] uSlowTimePercent: 1-99, 10 = one tenth speed

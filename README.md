@@ -4,6 +4,8 @@
 
 Twin Wheels turns each trackpad on the **2026 Steam Controller** into an eight-slot shortcut wheel for **The Elder Scrolls IV: Oblivion Remastered**. Your original LB Quick Keys wheel stays unchanged, giving you 24 shortcuts in total.
 
+**[Download Twin Wheels on Nexus Mods](https://www.nexusmods.com/oblivionremastered/mods/5962)**
+
 > [!IMPORTANT]
 > **Keep Steam Input enabled. Set both trackpads to None.**
 >

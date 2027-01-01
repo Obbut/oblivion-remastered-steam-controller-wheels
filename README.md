@@ -4,6 +4,8 @@
 
 Twin Wheels turns each trackpad on the **2026 Steam Controller** into an eight-slot shortcut wheel for **The Elder Scrolls IV: Oblivion Remastered**. Your original LB Quick Keys wheel stays unchanged, giving you 24 shortcuts in total.
 
+![Cycling through spells, switching trackpad wheels and returning to Shocking Touch outside the Imperial City](docs/switch-wheels.gif)
+
 On Windows, the plugin reads touch and pressure directly from the controller (Triton). Steam Input handles the rest of the layout. The 2015 Steam Controller and Steam Deck are unsupported.
 
 ## Using the wheels
@@ -20,6 +22,10 @@ On Windows, the plugin reads touch and pressure directly from the controller (Tr
 | Clear | Assign the same entry to the same slot again, or press X over the slot in the assignment wheel. |
 
 Both wheels start empty. Mix spells, scrolls, equipment, ammo and consumables on either one. Moving an entry to another pad slot clears its previous slot. The original Quick Keys assignments stay independent. The menus mark assigned rows with the game's own indicators.
+
+**Assigning a scroll.** The Chameleon scroll goes into the empty slot on the left of the wheel. The highlight stays on the scroll in the Magic menu.
+
+![Selecting Chameleon in Magic and assigning the scroll to slot seven](docs/assign-chameleon.gif)
 
 ## Setup
 

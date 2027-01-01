@@ -50,7 +50,7 @@ Check that `ImprovedWheelMenu.dll` and `ImprovedWheelMenu.ini` are directly insi
 
 ### Adjust the feel
 
-Edit `ImprovedWheelMenu.ini` with the game closed. Under `[Trackpads]`, raise `uClickPressure` above the default of `4000` for a firmer click, lower it for a lighter click, or use `0` for the controller's own click signal. `uDeckClickPressure` does the same on Steam Deck. Set `bClickHaptics=0` to disable the press and release pulses. Under `[Wheel]`, `uSlowTimePercent=10` slows gameplay to 10% while a pad wheel is open. Set `bSlowTime=0` to keep normal speed.
+Edit `ImprovedWheelMenu.ini` with the game closed. Under `[Trackpads]`, raise `uClickPressure` above the default of `4000` for a firmer click, lower it for a lighter click, or use `0` for the controller's own click signal. `uDeckClickPressure` does the same on Steam Deck, where the default is `12000`. Set `bClickHaptics=0` to disable the press and release pulses. Under `[Wheel]`, `uSlowTimePercent=10` slows gameplay to 10% while a pad wheel is open. Set `bSlowTime=0` to keep normal speed.
 
 ### Saves and troubleshooting
 

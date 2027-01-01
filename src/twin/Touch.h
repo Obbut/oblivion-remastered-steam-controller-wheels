@@ -60,7 +60,7 @@ enum class Edge { None, Press, Release };
 struct Gesture : Pointer
 {
     int side = -1;
-    bool waitUp = false, pressed = false, spent = false;
+    bool waitUp = false, pressed = false, awaitRelease = false;
     Edge edge{};
     void cancel()
     {
@@ -89,18 +89,17 @@ struct Gesture : Pointer
                 return -1;
         }
         const auto &p = s[side];
-        if (spent)
-        {
-            if (!p.down)
-            {
-                *this = {};
-                waitUp = s[0].down || s[1].down;
-            }
-            return -1;
-        }
+        const auto held = [pressureThreshold](const Pad &pad) {
+            return pressureThreshold ? pad.pressure > pressureThreshold * 55 / 100 : pad.click;
+        };
         if (!pressed && p.down)
         {
             track(p);
+            if (awaitRelease)
+            {
+                awaitRelease = held(p);
+                return -1;
+            }
             if (pressureThreshold ? p.pressure >= pressureThreshold : p.click)
             {
                 pressed = true;
@@ -108,23 +107,23 @@ struct Gesture : Pointer
             }
             return -1;
         }
-        if (p.down && (pressureThreshold ? p.pressure > pressureThreshold * 55 / 100 : p.click))
+        if (p.down && held(p))
             return -1;
-        int result = -1;
+        // Commit the captured slot before updating the pointer or switching owners.
+        const int result = pressed && slot >= 0 ? side * 8 + slot : -1;
         if (pressed)
-        {
-            pressed = false;
-            spent = true;
-            if (slot >= 0)
-                result = side * 8 + slot;
             edge = Edge::Release;
-        }
+        pressed = false;
         if (!p.down)
         {
-            side = slot = -1;
-            waitUp = s[0].down || s[1].down;
-            spent = false;
+            const int other = 1 - side;
+            side = s[other].down ? other : -1;
+            slot = -1;
+            // A squeeze that began on an inactive pad cannot trigger a new action.
+            awaitRelease = side >= 0 && held(s[side]);
         }
+        if (side >= 0)
+            track(s[side]);
         return result;
     }
 };

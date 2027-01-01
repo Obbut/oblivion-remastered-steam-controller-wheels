@@ -264,8 +264,13 @@ void tick(WORD &buttons)
             refresh = true;
         }
         const int before = gesture.side;
+        const int previousSlot = gesture.slot;
         fired = gesture.feed(sample, settings::Get().padPressure);
-        const int side = gesture.side >= 0 ? gesture.side : before;
+        const int side = gesture.edge == Edge::Release ? before : gesture.side;
+        if (gesture.side != before || gesture.slot != previousSlot)
+            feedback.clear();
+        if (before >= 0 && gesture.side >= 0 && before != gesture.side)
+            refresh = true;
         if (side >= 0 && gesture.edge != Edge::None && settings::Get().padHaptics)
             requestClick(packet.device, side, gesture.edge);
         if (!touching)
@@ -291,7 +296,7 @@ void tick(WORD &buttons)
         return;
     }
     bool assigning = context != Menu::kNone;
-    const bool clear = assigning && gesture.slot >= 0 && !gesture.pressed && !gesture.spent && pressedX;
+    const bool clear = assigning && gesture.slot >= 0 && !gesture.pressed && !gesture.awaitRelease && fired < 0 && pressedX;
     if (assigning && gesture.side >= 0 && pressedX)
     {
         clearing = true;
@@ -300,12 +305,13 @@ void tick(WORD &buttons)
     if (clear)
     {
         fired = gesture.side * 8 + gesture.slot;
-        gesture.spent = true;
     }
     if (fired >= 0 && !quickkeys::GameMessageUp())
     {
         feedback = assigning ? assign(fired, clear) : activate(fired);
         logger::info("Twin Wheels: slot {} {}", fired + 1, feedback);
+        if (gesture.side != fired / 8 || gesture.slot != fired % 8)
+            feedback.clear();
         refresh = true;
     }
     if (gesture.side < 0)

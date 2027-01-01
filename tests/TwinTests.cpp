@@ -76,9 +76,9 @@ void TwinTests()
     sample[1] = {0, 20000, true, true};
     expect(g.feed(sample) < 0 && g.side == 0);
     sample[0] = {};
-    expect(g.feed(sample) < 0 && g.side == -1);
-    expect(g.feed(sample) < 0);
-    g.feed({});
+    expect(g.feed(sample) < 0 && g.side == 1 && g.slot == 0);
+    expect(g.feed(sample) < 0 && !g.pressed);
+    expect(g.feed({}) < 0);
     sample[1].click = false;
     g.feed(sample);
     g.cancel();
@@ -86,6 +86,23 @@ void TwinTests()
     expect(g.feed(sample) < 0 && g.side == -1);
     for (int side = 0; side < 2; ++side)
     {
+        g = {};
+        sample = {};
+        const int other = 1 - side;
+        sample[side] = {22000, 0, true, false, 6000};
+        expect(g.feed(sample, 4000) == -1 && g.pressed);
+        sample[side] = {0, 22000, true, false, 1000};
+        expect(g.feed(sample, 4000) == side * 8 + 2 && g.slot == 0 && !g.pressed);
+        sample[side].pressure = 5500;
+        sample[other] = {-22000, 0, true, false, 5000};
+        expect(g.feed(sample, 4000) == -1 && g.side == side && g.pressed);
+        sample[side] = {};
+        expect(g.feed(sample, 4000) == side * 8 && g.side == other && g.slot == 6 && g.edge == Edge::Release);
+        sample[other].pressure = 500;
+        expect(g.feed(sample, 4000) < 0 && !g.pressed);
+        sample[other].pressure = 5100;
+        expect(g.feed(sample, 4000) < 0 && g.pressed);
+        expect(g.feed({}, 4000) == other * 8 + 6);
         std::array<unsigned char, 64> command{};
         command.fill(0xff);
         expect(makeClick(command, side, Edge::Press));
@@ -113,7 +130,7 @@ void TwinTests()
             int expected = (pressure == 1 && g.pressed) ? side * 8 : -1;
             expect(g.feed(sample, 4000) == expected);
         }
-        expect(g.feed({}, 4000) == -1);
+        expect(g.feed({}, 4000) == side * 8);
         expect(g.feed(sample, 4000) == -1);
         expect(g.feed({},4000)==side*8 && g.side==-1 && g.edge==Edge::Release);
         sample[side].click = true;

@@ -1,5 +1,6 @@
 #include "twin/Cursor.h"
 #include "twin/Slots.h"
+#include "twin/Store.h"
 #include <cstdio>
 #include <cstdlib>
 
@@ -219,5 +220,42 @@ void TwinTests()
     expect(markerChange(loaded, 202, false) == MarkerChange::Keep);
     expect(markerChange(change(loaded, 4, {}), 101, true) == MarkerChange::Hide);
     expect(markerChange(change(loaded, 15, {101, true}), 101, true) == MarkerChange::Keep);
+
+    // Reloading after a death made the game report a GUID mid-session. 1.0.0 then opened an empty layout.
+    {
+        const std::string name = "UI_UserInputText_13_416_0 #6B37C721", guid = "9B5815B3-4E5B18C9-BAB0ABBF-A5DEE43B";
+        const Store store{std::filesystem::temp_directory_path() /
+                          ("twin-wheels-test-" + std::to_string(GetCurrentProcessId()))};
+        std::filesystem::create_directories(store.folder);
+        const auto before = owner(name, "", false), after = owner(name, guid, false);
+        expect(before.id == after.id && after.guid == guid);
+        expect(store.load(before, loaded) == Stored::Missing);
+        expect(atomicfile::Write(store.file(name), serialize(slots, name)));
+        for (const auto &who : {before, after, before})
+        {
+            loaded = {};
+            expect(store.load(who, loaded) == Stored::Loaded && loaded == slots);
+        }
+        // A player who reassigned one slot after the 1.0.0 bug still gets the full layout back.
+        const auto stray = change({}, 3, {777, true});
+        expect(atomicfile::Write(store.file(guid), serialize(stray, guid)));
+        expect(store.load(after, loaded) == Stored::Loaded && loaded == slots);
+        const auto edited = change(slots, 2, {888, false});
+        expect(store.save(after, edited));
+        expect(store.load(before, loaded) == Stored::Loaded && loaded == edited);
+        std::ifstream kept(store.file(guid).replace_extension(".slots-old"));
+        expect(parse(kept, guid, loaded) && loaded == stray);
+        kept.close();
+        // A changed seed or a layout that only exists under the GUID is still found.
+        expect(store.load(owner("UI_UserInputText_13_416_0 #00000001", guid, false), loaded) == Stored::Loaded &&
+               loaded == edited);
+        // Other characters stay separate. Damaged files are reported instead of replaced.
+        expect(store.load(owner("UI_UserInputText_13_416_0 #00000002", "", false), loaded) == Stored::Missing);
+        expect(atomicfile::Write(store.file(name), "damaged"));
+        expect(store.load(after, loaded) == Stored::Invalid);
+        expect(owner("UI_UserInputText_0_705_0", guid, false).id == guid);
+        expect(owner(name, guid, true).id == "UI_UserInputText_13_416_0" && owner(name, guid, true).guid.empty());
+        std::filesystem::remove_all(store.folder);
+    }
     std::printf("Twin Wheels: %d checks passed\n", checks);
 }

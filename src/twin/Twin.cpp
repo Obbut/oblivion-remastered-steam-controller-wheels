@@ -1,8 +1,8 @@
 #include "twin/Touch.h"
 #include "twin/Panel.h"
 #include "twin/RowMarks.h"
+#include "twin/Store.h"
 #include "core/Settings.h"
-#include "core/AtomicFile.h"
 #include "engine/Reflect.h"
 #include "engine/PEHook.h"
 #include "engine/Ui.h"
@@ -12,7 +12,6 @@
 #include "wheels/WheelsInternal.h"
 #include "input/Interop.h"
 #include <Xinput.h>
-#include <fstream>
 
 namespace twin
 {
@@ -21,8 +20,9 @@ namespace
 using Menu = menus::Menu;
 Gesture gesture;
 Slots slots{};
-std::string character, feedback;
-std::filesystem::path file;
+std::string feedback;
+Owner character;
+bool stored = false;
 bool visible = false;
 Menu context = Menu::kNone;
 sessionepoch::Token epoch{};
@@ -38,34 +38,45 @@ void close()
     feedback.clear();
 }
 
-bool load(const std::string &id)
+Owner playing()
 {
-    if (id.empty())
+    return owner(inventory::PlayerName(), inventory::CharacterId(), settings::Get().savingByPlayerName);
+}
+
+bool load()
+{
+    const auto who = playing();
+    if (who.id.empty())
         return false;
-    if (id == character)
-        return true;
-    const auto folder = settings::PluginFolder() / L"TwinWheels";
-    std::error_code ec;
-    std::filesystem::create_directories(folder, ec);
-    if (ec)
-        return false;
-    auto path = folder / (wheelstorage::SafeName(id) + ".slots");
-    Slots loaded{};
-    if (std::filesystem::exists(path, ec))
+    if (who.id == character.id)
     {
-        std::ifstream input(path);
-        if (!input || !parse(input, id, loaded))
-        {
-            logger::error("Twin Wheels: invalid assignment file preserved at {}", path.string());
-            return false;
-        }
+        if (who.guid.empty() || who.guid == character.guid)
+            return true;
+        logger::info("Twin Wheels: character GUID now available, slots stay with this character");
+        character.guid = who.guid;
+        // Nothing was found or assigned yet. The GUID may still lead to this character's slots.
+        if (stored)
+            return true;
     }
+    const Store store{settings::PluginFolder() / L"TwinWheels"};
+    std::error_code ec;
+    std::filesystem::create_directories(store.folder, ec);
     if (ec)
         return false;
-    file = path;
-    character = id;
+    Slots loaded{};
+    const auto result = store.load(who, loaded);
+    if (result == Stored::Invalid)
+    {
+        character = {};
+        logger::error("Twin Wheels: invalid assignment file preserved in {}", store.folder.string());
+        return false;
+    }
+    stored = result == Stored::Loaded;
+    character = who;
     slots = loaded;
-    logger::info("Twin Wheels: character slots ready ({})", wheelstorage::IsCharacterId(id) ? "GUID" : "player fallback");
+    logger::info("Twin Wheels: character slots ready ({}, {} assigned, GUID {})", stored ? "saved" : "new",
+                 std::ranges::count_if(slots, [](const Slot &s) { return s.id != 0; }),
+                 who.guid.empty() ? "pending" : "known");
     return true;
 }
 
@@ -94,12 +105,13 @@ std::string assign(int index, bool clear)
             return "Highlight an entry";
     }
     const auto next = change(slots, index, item);
-    if (!atomicfile::Write(file, serialize(next, character)))
+    if (!Store{settings::PluginFolder() / L"TwinWheels"}.save(character, next))
     {
         logger::error("Twin Wheels: could not write assignment");
         return "Save failed";
     }
     slots = next;
+    stored = true;
     markRows(context, slots);
     logger::info("Twin Wheels: saved slot {}", index + 1);
     return slots[index].id ? "Assigned" : "Cleared";
@@ -194,7 +206,7 @@ void tick(WORD &buttons)
     const bool ready = settled();
     // Load the list markers before the user ever touches a pad this session.
     const auto menu = ready ? menus::Active() : Menu::kNone;
-    if (menu == Menu::kNone || load(inventory::Identity()))
+    if (menu == Menu::kNone || load())
         markRows(menu, slots);
     else
         markRows(menu, Slots{});
@@ -242,7 +254,7 @@ void tick(WORD &buttons)
             source = packet.device;
             context = menus::Active();
             const auto* reason = ready ? blocked(context) : "loading or fading";
-            if (reason || !load(inventory::Identity()))
+            if (reason || !load())
             {
                 logger::info("Twin Wheels: {} pad ignored in {} ({})", sample[0].down ? "left" : "right",
                              menus::Name(context), reason ? reason : "slot file unavailable");
@@ -279,7 +291,7 @@ void tick(WORD &buttons)
         return;
     }
     if (menus::Active() != context || blocked(context) || epoch != sessioncontext::Current() ||
-        inventory::Identity() != character)
+        playing().id != character.id)
     {
         close();
         gesture.cancel();
